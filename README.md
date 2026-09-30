@@ -1,8 +1,11 @@
 # Opal
 
-A single screen, no scrolling: the inside of an opal. Slow colour lives in the dark,
-the pointer turns the stone a few degrees, and when nobody is touching it the light
-still drifts, barely.
+An interaction experiment that simulates being inside an opal. One screen, no scrolling:
+light diffracts through a lattice of silica spheres and falls in slow shafts through the dark.
+The pointer turns the stone a few degrees, and when nobody is touching it the light still
+drifts, barely.
+
+Built with **WebGL2**, **GLSL** and **GSAP**, by Miguel Bastida · [mbasval.com](https://mbasval.com)
 
 ## Run it
 
@@ -16,30 +19,67 @@ in `index.html` at it.
 
 | | |
 |---|---|
-| Move the pointer (or drag a finger) | The stone turns; three depths follow at different speeds |
-| Leave it alone | Colour and light keep drifting, very slowly |
-| `N` | Another stone: fade to dark, re-seed, fade back in |
-| `?seed=12.4` | A specific stone |
-| `?dpr=1` | Cap the render resolution (× CSS pixels). Default 1.25 |
+| Move the pointer (or drag a finger) | The stone turns; four depths follow at different speeds and the shafts lean |
+| Leave it alone | Colour drifts and the shafts of light slide and breathe, very slowly |
+| `N`, or double tap / double click | Another stone: fade to dark, draw a new one, fade back in |
+| `?seed=123456` | A specific stone (the console prints the address of every stone drawn) |
+| `?palette=Welo` | Force a palette, by name or number (0 to 5) |
+| `?dpr=1` · `?pixels=1500000` | Cap the render resolution, or the pixels drawn |
 
-It steps its own resolution down if the GPU can't hold 60 fps, and eases motion to 30%
-under `prefers-reduced-motion`.
+**Every visit draws a new stone**: a palette, a pattern and a direction for the light, and it
+never repeats the palette of the visit before (remembered in `localStorage`, nothing is sent
+anywhere). One integer seed fixes all of it.
 
-In the console, `opal.config` is live. Try `opal.config.tilt = 0.2`, `opal.config.glow = 0.9`
-or `opal.config.idle = 0.5` to feel what each knob does.
+It is responsive: the footer is three columns on wide or short screens and a centred stack on
+narrow ones, respects phone safe areas, and the stone fills any shape of window. It times a few
+real frames while the screen is still dark and starts at a resolution your GPU can hold, then
+steps down if it ever can't keep 60 fps. `prefers-reduced-motion` eases all motion to 30%.
+
+In the console, `opal.config` is live. Try `opal.config.rays = 0`, `opal.config.brilliance = 1.6`,
+`opal.config.iridescence = 0` or `opal.config.tilt = 0.2` to feel what each knob does.
+`opal.set(123456, 'Welo')` shows a stone straight away.
+
+## The stones
+
+| Palette | Plays |
+|---|---|
+| Welo | emerald and teal over indigo |
+| Coober Pedy | crystal blue and violet |
+| Lightning Ridge | near-black navy, green and blue, a spark of red |
+| Queretaro | rose and amber over garnet |
+| Virgin Valley | orchid and violet over plum |
+| Mintabie | lagoon green and gold |
+
+(Named for where opals are found; the colours are inspired by them, not measured from them.)
+
+| Pattern | Looks like |
+|---|---|
+| harlequin | broad, near-regular patches |
+| flagstone | irregular plates |
+| ribbon | domains stretched into straw-like bands |
+| pinfire | small, dense, quieter |
 
 ## Files
 
 ```
-index.html        the page: one canvas, one word
-css/style.css     no-scroll frame, wordmark, no-WebGL stand-in
+index.html        the page: one canvas, a wordmark, a few words
+css/style.css     no-scroll frame, responsive footer, no-WebGL stand-in
 js/spectrum.js    builds the spectral look-up texture (CIE colour matching, thin-film)
+js/stones.js      the catalogue: palettes, patterns, the seeded generator
 js/shaders.js     the GLSL: scene pass + post pass
-js/opal.js        WebGL plumbing and every GSAP tween
+js/opal.js        WebGL plumbing, calibration and every GSAP tween
+vercel.json       makes browsers revalidate every file, so a new deploy shows without a hard reload
 ```
 
-Where to change the look: the `Mosaic(...)` lines in `main()` of `shaders.js` set each
-depth's scale, palette (`lamMin`, `lamSpan`, in nm) and how sharply domains flash.
+Where to change the look: palettes and patterns in `js/stones.js` (wavelengths in nm); the
+`Mosaic(...)` lines in `main()` of `js/shaders.js` set each depth's scale, flash and softness.
+
+## Deploy on Vercel
+
+Set the project's **Root Directory** to this folder (`opal`), or drag the folder into Vercel.
+There is no build step. `vercel.json` sends `Cache-Control: public, max-age=0, must-revalidate`
+on everything: the browser may keep a copy, but must ask first, so a new deploy shows on the
+next visit and unchanged files come back as a quick 304. No hard reload needed.
 
 ---
 
@@ -48,58 +88,69 @@ depth's scale, palette (`lamMin`, `lamSpan`, in nm) and how sharply domains flas
 ### Optics it imitates (what an opal actually does)
 
 - **Play-of-colour**, the signature of precious opal
-- **Bragg diffraction / 3-D diffraction grating**: silica spheres stacked in a lattice
-  act as a *photonic crystal*; each domain reflects one narrow band,
-  `λ = 2·n·d·cos α`, so its hue shifts as the angle to the light changes
-- **Domains** (grains) and their patterns: **mosaic / flagstone**, **harlequin**-style
-  patches, **pinfire** (tiny sparks), **rolling flash** (a broad band of colour that sweeps
-  across), **straw / ribbon** striations
-- **Flash**: a domain lights up when its lattice planes line up with the half-vector
-  between light and eye
-- **Opalescence**: the milky scatter of the body (Rayleigh / Mie scattering, the
-  **Tyndall effect**)
-- **Black-opal body tone** and **potch** (the dark, colourless stretches that make the
-  colour glow)
-- **Thin-film interference** (**Newton's colours**) for the hairline **veils** that run
-  along fractures
-- **Chromatic dispersion**, a hair of it, toward the rim
+- **Bragg diffraction / 3-D diffraction grating**: silica spheres stacked in a lattice act as a
+  *photonic crystal*; each domain reflects one narrow band, `λ = 2·n·d·cos α`, so its hue shifts
+  as the angle to the light changes
+- **Domains** (grains) and their patterns: **mosaic / flagstone**, **harlequin**, **pinfire**,
+  **rolling flash**, **straw / ribbon** striations
+- **Second-order colour**: a second lattice plane reflecting a second band, so red with a little
+  violet reads as **magenta** and violet with a little red as **orchid**
+- **Flash** and **brilliance**: a domain lights up when its lattice planes line up with the
+  half-vector between light and eye; **scintillation** (glints along facet edges, pinfire sparks)
+- **Iridescence**: a **thin-film interference** sheen (**Newton's colours**) that slides with the
+  viewing angle, the same film colours along hairline **veils**, and a rainbow drifting across
+  every facet
+- **Prismatic dispersion**: light splitting into a thread of spectrum along facet **bevels** and
+  at the edges of the shafts
+- **Opalescence**: the milky scatter of the body (Rayleigh / Mie scattering, the **Tyndall effect**)
+- **Black-opal body tone** and **potch** (the dark, colourless stretches that make colour glow)
+- **Light shafts**: **crepuscular rays** ("god rays", **Tyndall beams**) falling through the
+  stone the way sun falls through the water of a **cenote**, with **suspended particulate**
+  (dust motes) drifting in them; where light passes, the stone shines and plays other colours
 
 ### Computer-graphics techniques
 
 - **Fragment shader** in **WebGL2 / GLSL ES 3.00**, a full-screen triangle with no buffers,
   and a **two-pass pipeline** (scene, then post)
-- **Procedural noise**: **value noise** with Perlin's **quintic fade**, **fractal Brownian
-  motion (fBm)** with rotated octaves, Dave Hoskins' **hash without sine**
+- **Procedural noise**: **value noise** with Perlin's **quintic fade**, **fractal Brownian motion
+  (fBm)** with rotated octaves, Dave Hoskins' **hash without sine**, a seeded **mulberry32** generator
 - **Domain warping** (Inigo Quilez)
-- **Worley / cellular noise**: a **Voronoi tessellation**, blended across the wall between
-  the two nearest cells so every wall can be crisp or feathered
-- **Spectral rendering**: the **CIE 1931** colour-matching functions (Wyman, Sloan &
-  Shirley analytic fit), XYZ to linear sRGB, **gamut mapping**, baked into a
-  **look-up texture** (RGBA16F)
+- **Worley / cellular noise**: a **Voronoi tessellation**, blended across the wall between the two
+  nearest cells so every wall can be crisp or feathered, and **anisotropic** (stretched) for ribbons
+- **Spectral rendering**: the **CIE 1931** colour-matching functions (Wyman, Sloan & Shirley analytic
+  fit), XYZ to linear sRGB, **gamut mapping**, baked into a **look-up texture** (RGBA16F)
 - **Physically inspired shading**: Bragg's law plus a **Blinn half-vector** flash
-- **Multi-plane parallax** in three depths, and **lagged parallax** for the viscous feel
-- **Dome / stereographic lens mapping**, so the pattern swells toward the rim like the
-  inside of a sphere seen through a wide lens
-- **Additive compositing in linear light**, **soft-shoulder tone mapping**, a gentle
-  **S-curve**, **sRGB** encoding
-- **Bloom** from the **mip chain** (`textureLod`), thresholded, screen-blended
-- **Radial chromatic aberration**, **vignette**, **depth-of-field-style edge softness**,
-  a **focus pull** on entry
+- **Five depths**: a flowing bed, then far, mid, near and front mosaics, with **multi-plane
+  parallax** and **lagged parallax** for the viscous feel
+- **Volumetric light, faked**: shafts as noise in angle space around a far source, chromatically split
+- **Dome / stereographic lens mapping**, so the pattern swells toward the rim
+- **Premultiplied alpha compositing**, **additive blending in linear light**, **soft-shoulder tone
+  mapping**, a gentle **S-curve**, **sRGB** encoding
+- **Bloom** from the **mip chain** (`textureLod`), thresholded; **radial chromatic aberration**;
+  **vignette**; **depth-of-field-style edge softness**; a **focus pull** on entry
 - **Triangular-PDF dithering** and faint **film grain**, so the dark never bands
-- **Adaptive resolution scaling**, DPR cap, 60 fps cap, **context-loss recovery**,
-  **progressive enhancement** (CSS fallback), `prefers-reduced-motion`
+- **Performance craft**: **early-out branching** (one domain away from walls, none where a plate is
+  absent), a shared warp field, **startup GPU calibration**, a **pixel budget**, **dynamic resolution**,
+  a 60 fps cap, **context-loss recovery**
 
 ### Motion design (GSAP)
 
 - `gsap.ticker` as the render clock
 - `gsap.quickTo`, a **damped follow** with `power3.out`, one lag per depth
-- `gsap.timeline` for the entrance; `fromTo` / `to`; `delayedCall` to let the pointer's
-  energy fade
+- `gsap.timeline` for the entrance (exposure, focus, colour, then the light, then the words with a
+  **stagger**); `fromTo` / `to`; `delayedCall` to let the pointer's energy fade
 - **Yoyo sine loops** (`repeat: -1`, `yoyo: true`, `sine.inOut`) of unrelated lengths
-  (23, 31, 67, 19, 150 s), random start phase via `totalTime`
+  (19, 23, 29, 31, 37, 67, 150 s), random start phase via `totalTime`
 - `gsap.utils` (`clamp`, `random`, `toArray`)
-- Principles: **slow-in / slow-out**, **follow-through and overlapping action**,
-  **ambient (idle) motion**; **phasing** in the sense of Steve Reich's tape loops
+- Principles: **slow-in / slow-out**, **follow-through and overlapping action**, **ambient (idle)
+  motion**; **phasing** in the sense of Steve Reich's tape loops
+
+### Web craft
+
+- **Responsive design**: CSS grid footer that changes shape, `clamp()` type, `env(safe-area-inset-*)`,
+  `dvh`-safe full-bleed canvas, pointer and touch parity, double tap
+- **Progressive enhancement**: `<noscript>` and a CSS gradient stand-in; `prefers-reduced-motion`
+- **Cache control** for static hosting (`Cache-Control: max-age=0, must-revalidate`)
 
 ### Art and design lineage (influences, not code)
 
@@ -107,12 +158,12 @@ depth's scale, palette (`lamMin`, `lamSpan`, in nm) and how sharply domains flas
 - **Light and Space** (James Turrell's Ganzfeld rooms, Robert Irwin, Helen Pashgian)
 - **Lumia**, the art of light (Thomas Wilfred's Clavilux)
 - **Color Field** painting (Rothko's luminous fields)
-- **Macro gem photography**, soft focus, **bokeh**
+- **Macro gem photography**, soft focus, **bokeh**, underwater and cave photography (the cenote)
 - The **iridescent / aurora-gradient** look in interface design
 - **Minimalism**, **zero-UI**, **calm technology** (Weiser & Brown), the **slow web**
 
 ## Credits
 
-[GSAP](https://gsap.com) · CIE fit: Wyman, Sloan & Shirley, *Simple Analytic Approximations
-to the CIE XYZ Color Matching Functions*, JCGT 2013 · hash: Dave Hoskins · domain warping and
-Voronoi ideas: Inigo Quilez
+By [Miguel Bastida](https://mbasval.com) · [GSAP](https://gsap.com) · CIE fit: Wyman, Sloan & Shirley,
+*Simple Analytic Approximations to the CIE XYZ Color Matching Functions*, JCGT 2013 · hash: Dave
+Hoskins · domain warping and Voronoi ideas: Inigo Quilez

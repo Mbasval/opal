@@ -4,8 +4,11 @@
  * WebGL2 draws the optics (see shaders.js). GSAP is the clock and the choreographer:
  *   - gsap.ticker     drives the render loop
  *   - gsap.quickTo    gives the pointer its slow, viscous follow; each depth lags differently
- *   - sine loops      of unrelated lengths keep the stone alive when nobody is touching it
- *   - one timeline    brings the stone out of the dark and into focus
+ *   - sine loops      of unrelated lengths keep the stone alive when nobody is touching it:
+ *                     the colour drifts, and the shafts of light lean and breathe
+ *   - one timeline    brings the stone out of the dark, into focus, and lets the light in
+ *
+ * Every visit draws a new stone (see stones.js).
  */
 (() => {
   'use strict';
@@ -14,31 +17,55 @@
   const canvas = document.getElementById('stone');
   const params = new URLSearchParams(location.search);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const coarse = matchMedia('(pointer: coarse)').matches;
 
   const CFG = {
-    seed: Number(params.get('seed')) || 7.31,
-    dpr: Number(params.get('dpr')) || 1.25,  // render-resolution cap; the image is soft, so this is plenty
-    minQuality: 0.5,                         // the adaptive floor
+    dpr: Number(params.get('dpr')) || 1.5,    // render-resolution cap (x CSS pixels); the image is soft
+    pixels: Number(params.get('pixels')) || (coarse ? 1.2e6 : 2.0e6),  // and a cap on pixels drawn, so a big screen is not a slow one
+    minQuality: 0.5,                          // the adaptive floor
     fps: 60,
-    motion: reduced ? 0.3 : 1,               // global scale on everything that moves
-    tilt: 0.085,                             // how far the pointer turns the stone at the screen edge (radians)
-    parallax: [0.010, 0.026, 0.056],         // far, mid, near travel, in screen heights
-    lag: [3.8, 2.7, 1.8],                    // seconds each depth takes to settle; deeper is more viscous
-    idle: 0.18,                              // ambient drift as a share of full pointer travel
-    glow: 0.55,                              // bloom strength
+    motion: reduced ? 0.3 : 1,                // global scale on everything that moves
+    tilt: 0.078,                              // how far the pointer turns the stone at the screen edge (radians)
+    parallax: [0.010, 0.024, 0.048, 0.062],   // far, mid, near, front travel, in screen heights
+    lag: [3.8, 2.7, 1.8, 1.3],                // seconds each depth takes to settle; deeper is more viscous
+    idle: 0.18,                               // ambient drift as a share of full pointer travel
+    glow: 0.7,                                // bloom strength
+    rays: 1,                                  // light shafts, 0 = none
+    iridescence: 1,
+    brilliance: 1,
   };
 
   const S = {
     time: 0,
-    seed: CFG.seed,
     reveal: 0,              // exposure
     bloom: 0,               // play-of-colour waking up
     focus: 1,               // 1 = soft focus
+    rays: 0,                // the light entering the stone
     energy: 0,              // how lively the pointer has been
     flash: -1.3,            // rolling flash position
     turn: { x: 0, y: 0 },   // pointer, smoothed, for the tilt of the stone
-    depth: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }],  // pointer, smoothed per depth
+    depth: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }],  // pointer, smoothed per depth
   };
+
+  // ------------------------------------------------------------------ this visit's stone
+  const Stones = window.OpalStones;
+  const LAST = 'opal:last';
+
+  function lastPalette() {
+    try { return Number(localStorage.getItem(LAST)); } catch (e) { return NaN; }
+  }
+
+  let stone;
+
+  function setStone(next) {
+    stone = next;
+    try { localStorage.setItem(LAST, String(stone.palette)); } catch (e) { /* private mode: no memory, still fine */ }
+    console.info(`[opal] ${stone.name} (${stone.note}), ${stone.kind}. Bring it back with ?seed=${stone.seed}&palette=${stone.palette}`);
+    if (scene) applyStone();
+  }
+
+  const forcedSeed = Number(params.get('seed'));
+  const forcedPalette = Stones.find(params.get('palette'));
 
   const gl = window.gsap && canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false });
   if (!gl) return fallback();
@@ -68,6 +95,23 @@
     return { prog, u };
   }
 
+  // Everything about the stone that does not change frame to frame.
+  function applyStone() {
+    const u = scene.u;
+    gl.useProgram(scene.prog);
+    gl.uniform1f(u.uSeed, stone.shaderSeed);
+    gl.uniform1f(u.uGain, stone.gain);
+    gl.uniform4fv(u.uPal, stone.pal);
+    gl.uniform4fv(u.uPair, stone.pair);
+    gl.uniform4fv(u.uFar, stone.far);
+    gl.uniform4fv(u.uStyleA, stone.styleA);
+    gl.uniform4fv(u.uStyleB, stone.styleB);
+    gl.uniform3fv(u.uRayCol, stone.rayCol);
+    gl.uniform3fv(u.uBodyA, stone.body[0]);
+    gl.uniform3fv(u.uBodyB, stone.body[1]);
+    gl.uniform3fv(u.uBodyC, stone.body[2]);
+  }
+
   function setup() {
     scene = program(OpalShaders.scene);
     post = program(OpalShaders.post);
@@ -87,6 +131,7 @@
     gl.useProgram(post.prog);
     gl.uniform1i(post.u.uTex, 0);
 
+    applyStone();
     target = null;
   }
 
@@ -111,6 +156,8 @@
     target = { tex, fbo, w, h };
   }
 
+  setStone(forcedSeed ? Stones.make(forcedSeed, forcedPalette) : Stones.draw(lastPalette(), forcedPalette));
+
   try {
     setup();
   } catch (err) {
@@ -121,14 +168,39 @@
   // ------------------------------------------------------------------ size + adaptive quality
   let quality = 1;
 
+  // The pixel budget keeps a big screen from being a slow one, and a small one from being wasted.
   function fit() {
-    const scale = Math.min(window.devicePixelRatio || 1, CFG.dpr) * quality;
-    const w = Math.max(2, Math.round(innerWidth * scale));
-    const h = Math.max(2, Math.round(innerHeight * scale));
+    const cssW = innerWidth;
+    const cssH = innerHeight;
+    const cap = Math.sqrt(CFG.pixels / Math.max(1, cssW * cssH));
+    const scale = Math.min(window.devicePixelRatio || 1, CFG.dpr, cap) * quality;
+    const w = Math.max(2, Math.round(cssW * scale));
+    const h = Math.max(2, Math.round(cssH * scale));
     if (target && canvas.width === w && canvas.height === h) return;
     canvas.width = w;
     canvas.height = h;
     allocTarget(w, h);
+  }
+
+  // While the screen is still dark, time a few real frames and start at a resolution this
+  // GPU can hold comfortably, so nobody watches the image settle.
+  function calibrate() {
+    const px = new Uint8Array(4);
+    const time = (n) => {
+      const t0 = performance.now();
+      for (let i = 0; i < n; i++) {
+        draw();
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);   // waits for the GPU to finish
+      }
+      return (performance.now() - t0) / n;
+    };
+    time(2);                                   // the driver finishes compiling on first use
+    const ms = time(4);
+    const budget = (1000 / CFG.fps) * 0.75;
+    if (ms > budget) {
+      quality = Math.max(CFG.minQuality, Math.sqrt(budget / ms));
+      fit();
+    }
   }
 
   // Only ever steps down: if the GPU can't hold the frame budget, render fewer pixels.
@@ -191,9 +263,31 @@
     energyTo(0);
   }
 
+  // A double tap (or double click) draws another stone: the keyboard-free way to press N.
+  let down = null;
+  let lastTap = null;
+
+  addEventListener('pointerdown', (e) => {
+    aim(e);
+    down = { t: performance.now(), x: e.clientX, y: e.clientY };
+  }, { passive: true });
+
+  addEventListener('pointerup', (e) => {
+    if (e.pointerType === 'touch') rest();
+    if (!down || (e.target.closest && e.target.closest('a'))) return;
+    const now = performance.now();
+    const tapped = now - down.t < 260 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 14;
+    down = null;
+    if (!tapped) { lastTap = null; return; }
+    if (lastTap && now - lastTap.t < 360 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40) {
+      lastTap = null;
+      reseed();
+    } else {
+      lastTap = { t: now, x: e.clientX, y: e.clientY };
+    }
+  });
+
   addEventListener('pointermove', aim, { passive: true });
-  addEventListener('pointerdown', aim, { passive: true });
-  addEventListener('pointerup', (e) => { if (e.pointerType === 'touch') rest(); });
   addEventListener('pointercancel', rest);
   root.addEventListener('mouseleave', rest);
   addEventListener('blur', rest);
@@ -201,7 +295,7 @@
   // ------------------------------------------------------------------ ambient life
   // Unrelated periods (they phase against each other like Steve Reich tape loops),
   // so the drift never lines up and never visibly repeats.
-  const idle = { x: 0, y: 0, hue: 0, breath: 0 };
+  const idle = { x: 0, y: 0, hue: 0, breath: 0, rayA: 0, rayB: 0 };
 
   function sway(prop, seconds) {
     return gsap
@@ -212,6 +306,8 @@
   sway('y', 31);
   sway('hue', 67);
   sway('breath', 19);
+  sway('rayA', 37);     // the shafts lean
+  sway('rayB', 29);     // and breathe
 
   gsap
     .fromTo(S, { flash: -1.3 }, { flash: 1.3, duration: 150, ease: 'sine.inOut', repeat: -1, yoyo: true, repeatDelay: 3 })
@@ -223,25 +319,28 @@
     .to(S, { reveal: 1, duration: 4.5, ease: 'sine.inOut' }, 0.2)
     .to(S, { focus: 0, duration: 6, ease: 'power3.out' }, 0)
     .to(S, { bloom: 1, duration: 8.5, ease: 'power2.inOut' }, 0.6)
-    .fromTo('.mark', { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 3, ease: 'power2.out' }, 5);
+    .to(S, { rays: 1, duration: 9, ease: 'sine.inOut' }, 3)
+    .fromTo('.mark', { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 3, ease: 'power2.out' }, 5)
+    .fromTo('.about, .credit', { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 3, ease: 'power2.out', stagger: 0.5 }, 6);
 
-  // Press N for another stone: fade to dark, re-seed, fade back in.
+  // Press N (or double tap) for another stone: fade to dark, draw a new one, fade back in.
   let shuffle;
-  function reseed(seed = 1 + Math.random() * 90) {
+  function reseed(seed, palette) {
     shuffle?.kill();
     shuffle = gsap
       .timeline()
-      .to(S, { reveal: 0, bloom: 0, duration: 1.6, ease: 'sine.in' })
-      .call(() => { S.seed = seed; })
+      .to(S, { reveal: 0, bloom: 0, rays: 0, duration: 1.6, ease: 'sine.in' })
+      .call(() => setStone(seed ? Stones.make(seed, palette) : Stones.draw(stone.palette, palette)))
       .to(S, { reveal: 1, duration: 4, ease: 'sine.inOut' })
-      .to(S, { bloom: 1, duration: 6, ease: 'power2.inOut' }, '<0.5');
+      .to(S, { bloom: 1, duration: 6, ease: 'power2.inOut' }, '<0.5')
+      .to(S, { rays: 1, duration: 8, ease: 'sine.inOut' }, '<1.5');
   }
   addEventListener('keydown', (e) => {
     if (e.key === 'n' || e.key === 'N') reseed();
   });
 
   // ------------------------------------------------------------------ frame
-  const shifts = new Float32Array(6);
+  const shifts = new Float32Array(8);
   let lost = false;
 
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
@@ -251,10 +350,14 @@
     const { w, h } = target;
     const m = CFG.motion;
 
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       shifts[i * 2] = (S.depth[i].x + idle.x * CFG.idle) * CFG.parallax[i] * m;
       shifts[i * 2 + 1] = (S.depth[i].y + idle.y * CFG.idle) * CFG.parallax[i] * m;
     }
+
+    // a narrow screen sees fewer shafts across it, so pack more into the angle
+    const narrow = gsap.utils.clamp(0, 1, (1 - w / h) / 0.55);
+    const ray = stone.ray;
 
     let u = scene.u;
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
@@ -262,7 +365,6 @@
     gl.useProgram(scene.prog);
     gl.uniform2f(u.uRes, w, h);
     gl.uniform1f(u.uTime, S.time);
-    gl.uniform1f(u.uSeed, S.seed);
     gl.uniform2f(u.uTilt, (S.turn.x + idle.x * CFG.idle) * CFG.tilt * m, (S.turn.y + idle.y * CFG.idle) * CFG.tilt * m);
     gl.uniform2fv(u.uShift, shifts);
     gl.uniform2f(u.uLight, (idle.y * 0.05 + S.turn.x * 0.06) * m, (idle.x * 0.04 + S.turn.y * 0.05) * m);
@@ -272,6 +374,11 @@
     gl.uniform1f(u.uBloom, S.bloom);
     gl.uniform1f(u.uFocus, S.focus);
     gl.uniform1f(u.uFlash, S.flash);
+    gl.uniform1f(u.uRays, S.rays * CFG.rays);
+    gl.uniform2f(u.uSway, idle.rayA * m, idle.rayB);
+    gl.uniform1f(u.uIri, CFG.iridescence);
+    gl.uniform1f(u.uBril, CFG.brilliance);
+    gl.uniform4f(u.uRay, ray[0], ray[1], ray[2] * (1 + 0.8 * narrow), ray[3]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     u = post.u;
@@ -284,11 +391,12 @@
     gl.uniform2f(u.uRes, w, h);
     gl.uniform1f(u.uTime, S.time);
     gl.uniform1f(u.uBreath, idle.breath * m);
-    gl.uniform1f(u.uGlow, CFG.glow);
+    gl.uniform1f(u.uGlow, CFG.glow * (0.7 + 0.3 * CFG.brilliance));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   fit();
+  calibrate();
   gsap.ticker.fps(CFG.fps);
   gsap.ticker.add((time, dt) => {
     if (lost) return;
@@ -297,8 +405,15 @@
     draw();
   });
 
-  // a handle for tweaking in the console, e.g. opal.config.tilt = 0.2
-  window.opal = { state: S, config: CFG, reseed };
+  // a handle for tweaking in the console, e.g. opal.config.tilt = 0.2, or opal.set(123456, 'Welo')
+  window.opal = {
+    state: S,
+    config: CFG,
+    stone: () => stone,
+    reseed,
+    set: (seed, palette) => setStone(Stones.make(seed, Stones.find(palette))),
+    frame: () => { if (!lost) draw(); },   // draw one frame now, without waiting for the next tick
+  };
 
   // ------------------------------------------------------------------ no WebGL2: a quiet gradient stand-in
   function fallback() {
