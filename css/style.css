@@ -1,0 +1,85 @@
+:root {
+  color-scheme: dark;
+  --ink: #04060d;
+  --mist: rgba(226, 234, 255, 0.6);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* one screen, no scrolling, ever */
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--ink);
+}
+
+body {
+  position: fixed;
+  inset: 0;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  font-family: "Helvetica Neue", "SF Pro Display", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+#stone {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.stage {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: end center;
+  padding-bottom: clamp(28px, 6vh, 64px);
+  pointer-events: none;
+}
+
+.mark {
+  margin: 0;
+  font-weight: 200;
+  font-size: clamp(10px, 0.6vw + 7px, 14px);
+  letter-spacing: 1.1em;
+  text-indent: 1.1em; /* keeps the tracked word optically centred */
+  text-transform: lowercase;
+  color: var(--mist);
+  text-shadow: 0 0 28px rgba(150, 185, 255, 0.35);
+  user-select: none;
+}
+
+/* ---------------------------------------------------------------- no-WebGL stand-in */
+.fallback {
+  display: none;
+  position: fixed;
+  inset: -4%;
+  overflow: hidden;
+  background: radial-gradient(120% 90% at 50% 60%, #0b1533 0%, var(--ink) 72%);
+}
+
+.fallback i {
+  position: absolute;
+  width: 64vmax;
+  height: 64vmax;
+  border-radius: 50%;
+  filter: blur(72px);
+  mix-blend-mode: screen;
+  opacity: 0.42;
+}
+
+.fallback i:nth-child(1) { left: -14vmax; top: -18vmax; background: radial-gradient(circle, #1fd6b8 0%, transparent 62%); }
+.fallback i:nth-child(2) { right: -18vmax; top: 4vmax;  background: radial-gradient(circle, #5b7cff 0%, transparent 62%); }
+.fallback i:nth-child(3) { left: 8vmax;  bottom: -26vmax; background: radial-gradient(circle, #c065ff 0%, transparent 62%); }
+.fallback i:nth-child(4) { right: 4vmax; bottom: -22vmax; background: radial-gradient(circle, #ffb27a 0%, transparent 60%); opacity: 0.26; }
+
+.no-webgl #stone { display: none; }
+.no-webgl .fallback { display: block; }
