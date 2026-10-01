@@ -137,6 +137,34 @@ body {
   outline-offset: 4px;
 }
 
+/* ---------------------------------------------------------------- motion permission */
+.motion {
+  position: fixed;
+  z-index: 2;
+  top: max(16px, calc(env(safe-area-inset-top) + 10px));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 16px 10px 19px;
+  font: 400 10.5px/1 var(--font);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--mist);
+  background: rgba(4, 6, 13, 0.38);
+  border: 1px solid rgba(226, 234, 255, 0.26);
+  border-radius: 999px;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.motion:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 4px;
+}
+
 /* wide screens, and short ones that are wide enough: description | wordmark | credit */
 @media (min-width: 900px), (min-width: 560px) and (max-height: 480px) {
   .frame {

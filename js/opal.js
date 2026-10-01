@@ -225,7 +225,7 @@
     resizeTimer = setTimeout(fit, 80);
   });
 
-  // ------------------------------------------------------------------ pointer: slow and viscous
+  // ------------------------------------------------------------------ steering: slow and viscous
   const followX = S.depth.map((d, i) => gsap.quickTo(d, 'x', { duration: CFG.lag[i], ease: 'power3.out' }));
   const followY = S.depth.map((d, i) => gsap.quickTo(d, 'y', { duration: CFG.lag[i], ease: 'power3.out' }));
   const turnX = gsap.quickTo(S.turn, 'x', { duration: 2.2, ease: 'power3.out' });
@@ -233,23 +233,30 @@
   const energyTo = gsap.quickTo(S, 'energy', { duration: 1.4, ease: 'power2.out' });
   const calm = gsap.delayedCall(0.18, () => energyTo(0)).pause();
 
-  let last = null;
+  const phone = { on: false, rest: null, x: 0, y: 0, t: 0 };   // see "the phone itself", below
 
-  function aim(e) {
-    if (!e.isPrimary) return;
-    const x = gsap.utils.clamp(-1, 1, (e.clientX / innerWidth) * 2 - 1);
-    const y = gsap.utils.clamp(-1, 1, 1 - (e.clientY / innerHeight) * 2);
+  // Everything that steers the stone, a pointer or a phone, comes through here: x and y run
+  // -1..1 across the screen, and energy says how lively the movement was.
+  function drive(x, y, energy) {
     followX.forEach((f) => f(x));
     followY.forEach((f) => f(y));
     turnX(x);
     turnY(y);
-
-    const now = performance.now();
-    if (last) {
-      const speed = Math.hypot(x - last.x, y - last.y) / (Math.max(16, now - last.t) / 1000);
-      energyTo(Math.min(1, speed * 0.5));
+    if (energy != null) {
+      energyTo(energy);
       calm.restart(true);
     }
+  }
+
+  let last = null;
+
+  function aim(e) {
+    if (!e.isPrimary || (phone.on && e.pointerType === 'touch')) return;   // the phone itself is steering
+    const x = gsap.utils.clamp(-1, 1, (e.clientX / innerWidth) * 2 - 1);
+    const y = gsap.utils.clamp(-1, 1, 1 - (e.clientY / innerHeight) * 2);
+    const now = performance.now();
+    const speed = last ? Math.hypot(x - last.x, y - last.y) / (Math.max(16, now - last.t) / 1000) : null;
+    drive(x, y, speed == null ? null : Math.min(1, speed * 0.5));
     last = { x, y, t: now };
   }
 
@@ -273,8 +280,8 @@
   }, { passive: true });
 
   addEventListener('pointerup', (e) => {
-    if (e.pointerType === 'touch') rest();
-    if (!down || (e.target.closest && e.target.closest('a'))) return;
+    if (e.pointerType === 'touch' && !phone.on) rest();
+    if (!down || (e.target.closest && e.target.closest('a, button'))) return;
     const now = performance.now();
     const tapped = now - down.t < 260 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 14;
     down = null;
@@ -291,6 +298,77 @@
   addEventListener('pointercancel', rest);
   root.addEventListener('mouseleave', rest);
   addEventListener('blur', rest);
+
+  // ------------------------------------------------------------------ the phone itself
+  // Tilt or turn the phone and the stone turns with it, the way an opal does in the hand.
+  // Tilting is the phone's pitch and roll; panning is turning it about the vertical. (A phone
+  // cannot tell how far it has slid through the air, only how it is being held.) The first
+  // reading is "rest", and rest follows the phone over about half a minute, so hold it still
+  // and the stone settles.
+  const how = document.querySelector('.hint .how');
+  const pill = document.querySelector('.motion');
+  const say = (text) => { if (how) how.textContent = text; };
+  const wrap = (d) => (((d + 180) % 360) + 360) % 360 - 180;
+  const TILT_DEG = 24;   // degrees of tilt that carry the stone the whole way across
+  const PAN_DEG = 60;    // and of turning
+
+  if (coarse) say('Drag to turn it.');
+
+  function onTilt(e) {
+    if (e.beta == null || e.gamma == null) return;        // a desktop sends one empty event
+    const now = performance.now();
+
+    if (!phone.on) {
+      phone.on = true;
+      say('Tilt to turn it.');
+      if (pill) gsap.to(pill, { autoAlpha: 0, duration: 0.8 });
+    }
+
+    const home = phone.rest || (phone.rest = { b: e.beta, g: e.gamma, a: e.alpha || 0, t: now });
+    const dt = Math.min(0.25, (now - home.t) / 1000);
+    home.t = now;
+
+    const db = e.beta - home.b;
+    const dg = e.gamma - home.g;
+    const da = wrap((e.alpha || 0) - home.a);
+    const follow = 1 - Math.exp(-dt / 24);
+    home.b += db * follow;
+    home.g += dg * follow;
+    home.a += da * follow;
+
+    // the phone's axes belong to its body, the screen's to the way it is held
+    const held = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+    let sx = dg;
+    let sy = db;
+    if (held === 90) { sx = db; sy = -dg; }
+    else if (Math.abs(held) === 180) { sx = -dg; sy = -db; }
+    else if (held === 270 || held === -90) { sx = -db; sy = dg; }
+
+    const x = gsap.utils.clamp(-1, 1, sx / TILT_DEG + 0.5 * (da / PAN_DEG));
+    const y = gsap.utils.clamp(-1, 1, sy / TILT_DEG);
+    const speed = Math.hypot(x - phone.x, y - phone.y) / Math.max(0.016, (now - phone.t) / 1000);
+    phone.t = now;
+    phone.x = x;
+    phone.y = y;
+    drive(x, y, Math.min(1, speed * 0.5));
+  }
+
+  if (window.DeviceOrientationEvent) addEventListener('deviceorientation', onTilt, { passive: true });
+  document.addEventListener('visibilitychange', () => { phone.rest = null; });   // pick up the phone again: new rest
+
+  // iPhones keep motion behind a question, which can only be asked after a tap
+  if (pill && coarse && window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') {
+    gsap.delayedCall(9, () => { if (!phone.on) gsap.to(pill, { autoAlpha: 1, duration: 1.6 }); });
+    pill.addEventListener('click', () => {
+      pill.disabled = true;
+      DeviceOrientationEvent.requestPermission()
+        .catch(() => 'denied')
+        .then((state) => {
+          if (state !== 'granted') say('Drag to turn it.');
+          gsap.to(pill, { autoAlpha: 0, duration: 0.8 });
+        });
+    });
+  }
 
   // ------------------------------------------------------------------ ambient life
   // Unrelated periods (they phase against each other like Steve Reich tape loops),
@@ -413,6 +491,7 @@
     reseed,
     set: (seed, palette) => setStone(Stones.make(seed, Stones.find(palette))),
     frame: () => { if (!lost) draw(); },   // draw one frame now, without waiting for the next tick
+    phone,
   };
 
   // ------------------------------------------------------------------ no WebGL2: a quiet gradient stand-in

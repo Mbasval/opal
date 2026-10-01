@@ -4,7 +4,7 @@
  *   row 0  colour of a narrow band of light centred on a wavelength, 360-780 nm.
  *          One opal domain reflects a Bragg peak like this, never a full rainbow.
  *   row 1  thin-film interference colour for an optical thickness of 0-1600 nm
- *          (Newton's colours). Drives the hairline "veils" inside the stone.
+ *          (Newton's colours). Drives the iridescent film that slides across the stone.
  *
  * Colour matching uses the multi-lobe Gaussian fit of the CIE 1931 2-degree
  * observer from Wyman, Sloan & Shirley, "Simple Analytic Approximations to the

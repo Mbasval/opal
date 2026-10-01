@@ -2,8 +2,8 @@
  * GLSL ES 3.00 (WebGL2).
  *
  *   vert   full-screen triangle, no buffers
- *   scene  the stone: a body tone, four depths of opal domains, light shafts, sparks,
- *          fracture veils and an iridescent film
+ *   scene  the stone: a body tone, four depths of opal domains, light shafts, sparks
+ *          and an iridescent film
  *   post   bloom from the mip chain, radial dispersion, a slow breath, dither
  */
 (function (global) {
@@ -40,7 +40,7 @@ uniform vec4  uPal;         // this stone's palette: lamMin, lamSpan, skew, warm
 uniform vec4  uPair;        // a second lattice plane reflects a second band: weight, factor; then colour swing, rest
 uniform vec4  uFar;         // palette of the far layers: lamMin, lamSpan, skew
 uniform vec4  uStyleA;      // pattern: scale, dome, stretch, turn
-uniform vec4  uStyleB;      // pattern: jitter, veils, sparks, near coverage
+uniform vec4  uStyleB;      // pattern: jitter, iridescent film, sparks, near coverage
 uniform vec4  uRay;         // shafts: source x, source y, frequency, gain
 uniform vec3  uRayCol;
 uniform vec3  uBodyA;       // body tone: deep
@@ -120,7 +120,7 @@ float beamAt(float a) {
   float f = 0.55 * vnoise(vec2(a * k + s, uTime * 0.008 + 11.0))
           + 0.30 * vnoise(vec2(a * k * 2.3 + 5.0 + s * 1.3, uTime * 0.013 + 3.0))
           + 0.15 * vnoise(vec2(a * k * 5.1 + 9.0 + s * 1.7, uTime * 0.022 + 7.0));
-  return smoothstep(0.53, 0.80, f) * (0.6 + 0.6 * smoothstep(0.62, 0.70, f));
+  return smoothstep(0.50, 0.84, f) * (0.65 + 0.45 * smoothstep(0.58, 0.80, f));
 }
 
 // ---------------------------------------------------------------- voronoi
@@ -244,10 +244,11 @@ vec4 opalCell(Mosaic m, vec2 x, vec2 id, vec2 r, vec3 L, vec3 H, float t) {
 }
 
 // Two nearest domains, blended across the wall between them. Some walls are crisp,
-// some are feathered, decided by the pair of cells so both sides agree. A wall is also
-// a bevel: light splits along it into a thread of spectrum, and walls that face the
-// shafts catch a glint. Away from a wall there is only one domain to look at, which is
-// most of the screen, so the second is only worked out near a wall.
+// some are feathered, decided by the pair of cells so both sides agree. A feathered wall
+// is also a soft bevel: light splits along it into a thread of spectrum. A crisp wall is
+// left alone, since a hard bright line looks like nothing inside an opal. Away from a wall
+// there is only one domain to look at, which is most of the screen, so the second is only
+// worked out near a wall.
 vec4 mosaic(Mosaic m, vec2 q, vec2 wv, float soft, vec3 L, vec3 H, float t, vec3 lit) {
   vec2 x = rot(m.turn) * q * m.scale * vec2(1.0 / m.aniso, 1.0);
   x += m.warp * wv;
@@ -271,10 +272,7 @@ vec4 mosaic(Mosaic m, vec2 q, vec2 wv, float soft, vec3 L, vec3 H, float t, vec3
       float prof  = exp(-(dw * dw) / (fw * fw));
       float lum   = 0.5 * (dot(c1.rgb, LUMA) + dot(c2.rgb, LUMA));
       vec3  prism = spec(535.0 + 125.0 * clamp(sgn * dw / fw, -1.0, 1.0)) * prof * smoothstep(0.02, 0.22, lum);
-      vec2  wn    = normalize(v.r2 - v.r1);
-      float glint = exp(-(dw * dw) / (0.25 * fw * fw)) * pow(abs(dot(wn, rot(m.turn) * lit.xy)), 3.0)
-                  * step(0.45, hs) * (0.10 + 1.9 * lit.z);
-      c.rgb += (prism * 0.6 + glint * vec3(0.72, 0.90, 1.0) * uBril) * m.fringe * c.a;
+      c.rgb += prism * 0.6 * smoothstep(0.15, 0.60, hs) * m.fringe * c.a;
     }
   } else {
     c.rgb *= m.body;
@@ -380,16 +378,6 @@ void main() {
   float mote = smoothstep(0.12, 0.0, dm) * step(0.78, hm) * (0.6 + 0.4 * sin(t * 0.4 + hm * 40.0));
   vec3  cM   = vec3(0.78, 0.93, 1.0) * mote * ray;
 
-  // ---- near: veils, thin-film fringes along hairline fractures ---------------------------
-  // they wander with the flowing bed and live where the stone is hazy
-  vec2  xv = (ps + uShift[2] * 0.8) * 1.6 + vec2(2.0, -1.0) * uSeed * 0.3;
-  xv += 0.55 * (q - 0.5);
-  float nv   = vnoise(xv * 1.7);
-  float line = 1.0 - smoothstep(0.0, fwidth(nv) * 1.6 + 0.0012, abs(nv - 0.5));
-  float rare = smoothstep(0.62 - 0.10 * uStyleB.y, 0.80 - 0.08 * uStyleB.y, hz);
-  float thick = (380.0 + 700.0 * vnoise(xv * 0.6 + 5.0)) * (0.88 + 0.30 * dot(L, vec3(uTilt, 1.0)));
-  vec3  cV = thin(thick) * line * rare;
-
   // ---- iridescence: a soap-film swirl that slides with the viewing angle ---------------
   vec3  nF    = normalize(vec3((q - 0.5) * 0.9 + uTilt * 1.4, 1.0));
   vec3  iri   = thin((220.0 + 720.0 * f) * mix(1.0, dot(V, nF), 0.9));
@@ -409,8 +397,7 @@ void main() {
   col += E * 0.95 * gain * (1.0 + 0.5 * band * (1.0 + uEnergy)) * shine;
   col += cP * 1.60 * uBril * gain * detail;
   col += cM * 1.10 * uBril * gain * detail;
-  col += cV * 0.22 * gain * detail;
-  col += iri * sheen * 0.075 * uIri * gain * detail * (0.5 + 1.2 * ray);
+  col += iri * sheen * 0.075 * uIri * uStyleB.y * gain * detail * (0.5 + 1.2 * ray);
   col += rays * uRayCol * 0.05 * gain;                 // the shafts themselves, scattering in the milk
   col += uRayCol * glow * 0.035 * uRays * gain;
 

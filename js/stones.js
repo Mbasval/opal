@@ -105,7 +105,7 @@
       pair: [pal.pair[0], pal.pair[1], pal.pair[2], pal.pair[3] + (kind.rest || 0)],
       far: [pal.far[0] + shift, pal.far[1], pal.far[2], 0],
       styleA: [between(kind.scale[0], kind.scale[1]), between(0.36, 0.70), between(kind.aniso[0], kind.aniso[1]), between(0, Math.PI)],
-      styleB: [between(kind.jitter[0], kind.jitter[1]), between(0.15, 1.0), between(0.7, 1.35), kind.near],
+      styleB: [between(kind.jitter[0], kind.jitter[1]), between(0.65, 1.30), between(0.7, 1.35), kind.near],
       ray: [side * between(0.12, 0.70), between(1.7, 2.3), between(8, 13), between(0.85, 1.15)],
       body: pal.body,
       rayCol: pal.ray,

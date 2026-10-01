@@ -19,7 +19,8 @@ in `index.html` at it.
 
 | | |
 |---|---|
-| Move the pointer (or drag a finger) | The stone turns; four depths follow at different speeds and the shafts lean |
+| Move the pointer | The stone turns; four depths follow at different speeds and the shafts lean |
+| Tilt or turn your phone | The same, from the phone's motion sensors. Tilting turns the stone, turning yourself pans it, and if you hold still it settles. iPhones ask once, through a small "Enable motion" button; Android just works. Until motion is on, dragging a finger steers it |
 | Leave it alone | Colour drifts and the shafts of light slide and breathe, very slowly |
 | `N`, or double tap / double click | Another stone: fade to dark, draw a new one, fade back in |
 | `?seed=123456` | A specific stone (the console prints the address of every stone drawn) |
@@ -98,10 +99,10 @@ next visit and unchanged files come back as a quick 304. No hard reload needed.
 - **Flash** and **brilliance**: a domain lights up when its lattice planes line up with the
   half-vector between light and eye; **scintillation** (glints along facet edges, pinfire sparks)
 - **Iridescence**: a **thin-film interference** sheen (**Newton's colours**) that slides with the
-  viewing angle, the same film colours along hairline **veils**, and a rainbow drifting across
-  every facet
-- **Prismatic dispersion**: light splitting into a thread of spectrum along facet **bevels** and
-  at the edges of the shafts
+  viewing angle, and a rainbow drifting across every facet
+- **Prismatic dispersion**: light splitting into a thread of spectrum along the soft **bevels** of
+  feathered facet walls, and at the edges of the shafts (crisp walls are left plain: a hard bright
+  line looks like nothing inside an opal)
 - **Opalescence**: the milky scatter of the body (Rayleigh / Mie scattering, the **Tyndall effect**)
 - **Black-opal body tone** and **potch** (the dark, colourless stretches that make colour glow)
 - **Light shafts**: **crepuscular rays** ("god rays", **Tyndall beams**) falling through the
@@ -149,6 +150,9 @@ next visit and unchanged files come back as a quick 304. No hard reload needed.
 
 - **Responsive design**: CSS grid footer that changes shape, `clamp()` type, `env(safe-area-inset-*)`,
   `dvh`-safe full-bleed canvas, pointer and touch parity, double tap
+- **Device Orientation API** (the phone's gyroscope and magnetometer): pitch and roll tilt the stone,
+  yaw pans it, axes remapped for the screen's rotation, a slow "rest" follower so holding still
+  lets it settle, and the iOS permission prompt behind a button. Sensors need HTTPS (or localhost)
 - **Progressive enhancement**: `<noscript>` and a CSS gradient stand-in; `prefers-reduced-motion`
 - **Cache control** for static hosting (`Cache-Control: max-age=0, must-revalidate`)
 

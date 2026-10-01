@@ -17,6 +17,9 @@
   <!-- only shown when WebGL2 is unavailable -->
   <div class="fallback" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 
+  <!-- shown only where a phone asks permission before it shares its motion (iPhone, iPad) -->
+  <button class="motion" type="button" aria-label="Let the stone follow the motion of your phone">Enable motion</button>
+
   <main class="stage">
     <div class="frame">
       <h1 class="mark">opal</h1>
@@ -24,7 +27,7 @@
       <p class="about">
         An interaction experiment that simulates being inside an opal: light diffracting through
         a lattice of silica spheres, falling in slow shafts through the dark.
-        <span class="hint">Every visit, a new stone. Move to turn it.</span>
+        <span class="hint">Every visit, a new stone. <span class="how">Move to turn it.</span></span>
         <span class="tech">WebGL2 · GLSL · GSAP</span>
       </p>
 
