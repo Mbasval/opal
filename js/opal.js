@@ -20,7 +20,7 @@
   const coarse = matchMedia('(pointer: coarse)').matches;
 
   const CFG = {
-    dpr: Number(params.get('dpr')) || 1.5,    // render-resolution cap (x CSS pixels); the image is soft
+    dpr: Number(params.get('dpr')) || (coarse ? 2 : 1.5),  // render-resolution cap (x CSS pixels); a phone is held close, so it gets more
     pixels: Number(params.get('pixels')) || (coarse ? 1.2e6 : 2.0e6),  // and a cap on pixels drawn, so a big screen is not a slow one
     minQuality: 0.5,                          // the adaptive floor
     fps: 60,
@@ -30,10 +30,10 @@
     phoneTilt: 2.6,                           // on a phone, how much livelier the tilt is than a pointer's
     phoneShift: 1.5,                          // and the depth travel
     lookFov: 56,                              // degrees of turning that carry the stone one screen width across
-    stride: 0.14,                             // how far one real step carries you through the stone, in screen heights
+    stride: Number(params.get('stride')) || 0.16,  // how far one real step carries you through the stone, in screen heights
     lag: [5.0, 3.6, 2.4, 1.8],                // seconds each depth takes to settle; deeper is more viscous
     idle: 0.12,                               // ambient drift as a share of full pointer travel
-    glow: 0.7,                                // bloom strength
+    glow: 0.5,                                // bloom strength
     rays: 1,                                  // light shafts, 0 = none
     iridescence: 1,
     brilliance: 1,
@@ -252,7 +252,7 @@
   const walkTo = gsap.quickTo(S, 'walk', { duration: 1.6, ease: 'sine.out' });
 
   // see "the phone itself", below
-  const phone = { on: false, rest: null, x: 0, y: 0, t: 0, yaw: 0, prev: 0, base: null, panX: 0, panY: 0, hx: 0, hy: 0, yawH: 0, pitchH: 0 };
+  const phone = { on: false, rest: null, x: 0, y: 0, t: 0, yaw: 0, d: null, base: null, panX: 0, panY: 0, hx: 0, hy: 0, yawH: 0, pitchH: 0 };
 
   // Everything that steers the stone, a pointer or a phone, comes through here: x and y run
   // -1..1 across the screen, and energy says how lively the movement was.
@@ -328,11 +328,12 @@
   const tapHint = document.querySelector('.hint .tap');
   const pill = document.querySelector('.motion');
   const say = (text) => { if (how) how.textContent = text; };
-  const wrapRad = (d) => (((d + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+  const RAD = Math.PI / 180;
   const TILT_DEG = 15;                    // degrees of tilt that carry the colour the whole way across
   const TILT_BAND = 0.1;                  // and the tilt that is ignored, about a degree and a half
-  const LOOK_BAND = (2 * Math.PI) / 180;   // two degrees of turning are ignored too
+  const LOOK_BAND = 2 * RAD;              // two degrees of turning are ignored too
   const hold = (held, input, band) => (input > held + band ? input - band : input < held - band ? input + band : held);
+  const count = { orient: 0, motion: 0 };
 
   if (tapHint) tapHint.textContent = coarse ? 'tap for another.' : 'click for another.';
   if (coarse) say('Drag to turn it.');
@@ -346,22 +347,27 @@
     calm.restart(true);
   }
 
-  // Where the back of the phone is pointing, as a compass bearing and an elevation, from the
-  // three angles the sensors report (Z-X'-Y'' order, as the W3C defines them). `level` says how
-  // near the horizon it looks: a bearing means nothing when it points straight up or down.
-  function lookDir(alpha, beta, gamma) {
-    const r = Math.PI / 180;
-    const a = alpha * r;
-    const b = beta * r;
-    const g = gamma * r;
-    const x = -Math.sin(g) * Math.cos(a) - Math.cos(g) * Math.sin(b) * Math.sin(a);
-    const y = -Math.sin(g) * Math.sin(a) + Math.cos(g) * Math.sin(b) * Math.cos(a);
-    const z = -Math.cos(g) * Math.cos(b);
-    return { bearing: Math.atan2(x, y), elevation: Math.asin(Math.max(-1, Math.min(1, z))), level: Math.hypot(x, y) };
+  // The phone's orientation as a rotation matrix (device to world, row by row), from the three
+  // angles the sensors report, in the W3C's Z-X'-Y'' order. Everything below works with the
+  // matrix and never with the angles themselves: held sideways, or straight up, the angles are
+  // ambiguous and leap about (gimbal lock), while the matrix is always well behaved.
+  function rotation(alpha, beta, gamma) {
+    const a = alpha * RAD;
+    const b = beta * RAD;
+    const g = gamma * RAD;
+    const cA = Math.cos(a), sA = Math.sin(a);
+    const cB = Math.cos(b), sB = Math.sin(b);
+    const cG = Math.cos(g), sG = Math.sin(g);
+    return [
+      cA * cG - sA * sB * sG, -sA * cB, cA * sG + sA * sB * cG,
+      sA * cG + cA * sB * sG, cA * cB, sA * sG - cA * sB * cG,
+      -cB * sG, sB, cB * cG,
+    ];
   }
 
   function onTilt(e) {
     if (e.beta == null || e.gamma == null) return;        // a desktop sends one empty event
+    count.orient++;
     const now = performance.now();
 
     if (!phone.on) {
@@ -371,44 +377,55 @@
       if (pill) gsap.to(pill, { autoAlpha: 0, duration: 0.8 });
     }
 
-    // ---- tilt: how the phone leans away from where it has rested ----
-    const home = phone.rest || (phone.rest = { b: e.beta, g: e.gamma, t: now });
+    const R = rotation(e.alpha || 0, e.beta, e.gamma);
+
+    // ---- tilt: how the screen leans away from where it has rested, along the screen's own axes ----
+    const n = [R[2], R[5], R[8]];                         // which way the screen faces, in the world
+    const home = phone.rest || (phone.rest = { n: n.slice(), t: now });
     const dt = Math.min(0.25, (now - home.t) / 1000);
     home.t = now;
-
-    const db = e.beta - home.b;
-    const dg = e.gamma - home.g;
     const follow = 1 - Math.exp(-dt / 24);
-    home.b += db * follow;
-    home.g += dg * follow;
+    for (let i = 0; i < 3; i++) home.n[i] += (n[i] - home.n[i]) * follow;
+    const len = Math.hypot(home.n[0], home.n[1], home.n[2]) || 1;
+    for (let i = 0; i < 3; i++) home.n[i] /= len;
 
-    // the phone's axes belong to its body, the screen's to the way it is held
-    const turned = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
-    let sx = dg;
-    let sy = db;
-    if (turned === 90) { sx = db; sy = -dg; }
-    else if (Math.abs(turned) === 180) { sx = -dg; sy = -db; }
-    else if (turned === 270 || turned === -90) { sx = -db; sy = dg; }
+    // the screen's right and up, in the world: the phone's own axes, turned as the screen is
+    const turned = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * RAD;
+    const c = Math.cos(turned);
+    const s = Math.sin(turned);
+    const right = [c * R[0] - s * R[1], c * R[3] - s * R[4], c * R[6] - s * R[7]];
+    const up = [s * R[0] + c * R[1], s * R[3] + c * R[4], s * R[6] + c * R[7]];
+    const dn = [n[0] - home.n[0], n[1] - home.n[1], n[2] - home.n[2]];
+    const sx = (dn[0] * right[0] + dn[1] * right[1] + dn[2] * right[2]) / RAD;
+    const sy = -(dn[0] * up[0] + dn[1] * up[1] + dn[2] * up[2]) / RAD;
 
     phone.hx = hold(phone.hx, sx / TILT_DEG, TILT_BAND);
     phone.hy = hold(phone.hy, sy / TILT_DEG, TILT_BAND);
     const x = gsap.utils.clamp(-1, 1, phone.hx);
     const y = gsap.utils.clamp(-1, 1, phone.hy);
 
-    // ---- look: where the phone is pointing, which never settles back ----
-    const dir = lookDir(e.alpha || 0, e.beta, e.gamma);
+    // ---- look: where the back of the phone points, which way round and how high ----
+    // Only that direction counts, so turning the phone in its own plane (upright to sideways, or
+    // back) moves nothing, and held sideways it looks around exactly as it does upright. The way
+    // round is counted a reading at a time, so it runs on through full turns, and no single
+    // reading may throw the view. Pointing at the floor or the ceiling there is no "way round" to
+    // speak of, so the nearer to either, the less of the turning is taken.
+    const look = [-R[2], -R[5], -R[8]];
+    const elevation = Math.asin(Math.max(-1, Math.min(1, look[2])));
+    if (phone.d) {
+      const was = phone.d;
+      const turnedBy = Math.atan2(was[0] * look[1] - was[1] * look[0], was[0] * look[0] + was[1] * look[1]);
+      const level = (v) => gsap.utils.clamp(0, 1, (Math.sqrt(Math.max(0, 1 - v[2] * v[2])) - 0.05) / 0.45);
+      phone.yaw -= gsap.utils.clamp(-0.35, 0.35, turnedBy) * Math.min(level(was), level(look));   // a bearing runs clockwise
+    }
+    phone.d = look;
     if (!phone.base) {
       phone.yawH = phone.yaw;
-      phone.pitchH = dir.elevation;
+      phone.pitchH = elevation;
       phone.base = { yaw: phone.yawH, pitch: phone.pitchH, x: phone.panX, y: phone.panY };
-      phone.prev = dir.bearing;
-    }
-    if (e.alpha != null && dir.level > 0.3) {
-      phone.yaw += wrapRad(dir.bearing - phone.prev);     // keep counting through a full turn
-      phone.prev = dir.bearing;
     }
     phone.yawH = hold(phone.yawH, phone.yaw, LOOK_BAND);
-    phone.pitchH = hold(phone.pitchH, dir.elevation, LOOK_BAND);
+    phone.pitchH = hold(phone.pitchH, elevation, LOOK_BAND);
     const K = (180 / Math.PI) / CFG.lookFov;              // screen widths per radian of turning
     const lookX = phone.base.x + (phone.yawH - phone.base.yaw) * K;
     const lookY = phone.base.y + (phone.pitchH - phone.base.pitch) * K;
@@ -429,48 +446,69 @@
 
   // ---- walking ----
   // Bouncing is what walking does to a phone, and turning the phone changes none of it: the
-  // strength of the pull on the accelerometer stays the same however it is held. A step is a
-  // clean rise of that bounce, not too soon after the last. Walking is steady, so it takes
-  // several steps with much the same gap between them to count (a shake is not a rhythm), and
-  // from then on each step carries you a stride further. The glide that follows is slow.
-  const steps = { g: 9.81, s: 0, t: 0, above: false, last: 0, gaps: [], walking: false, goal: 0 };
-  const STEP_UP = 0.9;
-  const STEP_DOWN = 0.3;
+  // strength of the pull on the accelerometer stays the same however it is held. The bounce is
+  // measured as a fraction of gravity (so it does not matter what units the phone speaks), with
+  // tremor smoothed out and the slow sway of an arm taken away. A step is a clean rise of it past
+  // a bar that follows how hard you have lately been bouncing, so a phone held carefully in the
+  // hand counts as well as one swinging in a pocket, and the weaker foot as well as the stronger.
+  // Walking is steady, so it takes several steps with much the same gap between them to count
+  // (a shake is not a rhythm), and from then on each step carries you a stride further. The
+  // glide that follows is slow.
+  const steps = { g: null, hi: 0, lo: 0, peak: 0, t: 0, above: false, last: 0, gaps: [], walking: false, goal: 0, n: 0, bar: 0 };
+  const middle = (list) => list.slice().sort((a, b) => a - b)[list.length >> 1];
 
   function onStep(now) {
     const gap = now - steps.last;
-    if (gap < 280) return;                                // too quick to be a step
+    const typical = steps.gaps.length ? middle(steps.gaps) : 0;
+    if (gap < (steps.walking ? Math.max(280, 0.6 * typical) : 300)) return;   // too soon to be another step
     steps.last = now;
-    if (gap > 1100) {                                     // too long: a pause, so start counting again
+    if (gap > 2000) {                                     // too long: a pause, so start counting again
       steps.gaps.length = 0;
       steps.walking = false;
       return;
     }
     steps.gaps.push(gap);
-    if (steps.gaps.length > 3) steps.gaps.shift();
-    if (steps.gaps.length < 3) return;
-    if (Math.max(...steps.gaps) > Math.min(...steps.gaps) * 1.5) {   // not a rhythm
+    if (steps.gaps.length > 5) steps.gaps.shift();
+    if (steps.gaps.length < 4) return;
+    // a rhythm: most of the recent gaps are close to the typical one (a missed or doubled step is forgiven)
+    const usual = middle(steps.gaps);
+    const even = steps.gaps.filter((g) => Math.abs(g - usual) <= 0.3 * usual).length;
+    if (even < steps.gaps.length - 1) {
       steps.walking = false;
       return;
     }
-    steps.goal += (steps.walking ? 1 : 4) * CFG.stride;   // the first time, credit the steps already taken
+    const credit = steps.walking ? 1 : 4;                 // the first time, credit the steps already taken
     steps.walking = true;
+    steps.n += credit;
+    steps.goal += credit * CFG.stride;
     walkTo(steps.goal);
   }
 
   function onMotion(e) {
     const a = e.accelerationIncludingGravity;
     if (!a || a.x == null || a.y == null || a.z == null) return;
+    count.motion++;
     const now = performance.now();
     const dt = Math.min(0.1, Math.max(0.004, (now - steps.t) / 1000));
     steps.t = now;
 
     const pull = Math.hypot(a.x, a.y, a.z);
-    steps.g += (pull - steps.g) * (1 - Math.exp(-dt / 1.5));                   // gravity, and how it is held
-    steps.s += (pull - steps.g - steps.s) * (1 - Math.exp(-dt / 0.07));        // the bounce, with tremor smoothed out
+    if (!(pull > 0.2)) return;                            // a sensor with nothing to say
+    if (steps.g == null) steps.g = pull;
+    steps.g += (pull - steps.g) * (1 - Math.exp(-dt / 2));                  // gravity, and how it is held
+    const bounce = (pull - steps.g) / steps.g;
+    steps.hi += (bounce - steps.hi) * (1 - Math.exp(-dt / 0.045));          // tremor smoothed out
+    steps.lo += (bounce - steps.lo) * (1 - Math.exp(-dt / 0.6));            // and the sway of an arm taken away
+    const d = steps.hi - steps.lo;
+    steps.peak = Math.max(Math.abs(d), steps.peak * Math.exp(-dt / 2));     // how hard it has lately bounced
+    steps.bar = Math.max(0.015, 0.25 * steps.peak);
 
-    if (!steps.above && steps.s > STEP_UP) { steps.above = true; onStep(now); }
-    else if (steps.above && steps.s < STEP_DOWN) steps.above = false;
+    if (!steps.above && d > steps.bar) { steps.above = true; onStep(now); }
+    else if (steps.above && d < 0.5 * steps.bar) steps.above = false;
+    if (steps.walking && now - steps.last > 2000) {      // the steps have stopped coming
+      steps.walking = false;
+      steps.gaps.length = 0;
+    }
   }
 
   if (window.DeviceOrientationEvent) addEventListener('deviceorientation', onTilt, { passive: true });
@@ -478,6 +516,7 @@
   document.addEventListener('visibilitychange', () => {   // pick up the phone again: new rest, same place
     phone.rest = null;
     phone.base = null;
+    phone.d = null;
     steps.gaps.length = 0;
     steps.walking = false;
   });
@@ -498,6 +537,29 @@
           }
         });
     });
+  }
+
+  // Add ?debug to the address to see what the phone's sensors are saying: how many readings a
+  // second arrive, how hard you are bouncing, how many steps have counted.
+  if (params.has('debug')) {
+    const box = document.createElement('pre');
+    box.style.cssText = 'position:fixed;z-index:9;left:8px;top:max(8px,env(safe-area-inset-top));margin:0;padding:6px 8px;' +
+      'font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe8ff;background:rgba(0,0,0,.6);border-radius:6px;pointer-events:none;white-space:pre';
+    document.body.appendChild(box);
+    let seen = { orient: 0, motion: 0, t: Date.now() };
+    setInterval(() => {
+      const now = Date.now();
+      const secs = Math.max(0.001, (now - seen.t) / 1000);
+      const o = Math.round((count.orient - seen.orient) / secs);
+      const m = Math.round((count.motion - seen.motion) / secs);
+      seen = { orient: count.orient, motion: count.motion, t: now };
+      box.textContent =
+        'orientation ' + o + '/s' + (count.orient ? '' : ' (none yet)') + '   motion ' + m + '/s' + (count.motion ? '' : ' (none yet)') + '\n' +
+        'bounce ' + steps.peak.toFixed(3) + 'g   bar ' + steps.bar.toFixed(3) + 'g\n' +
+        'steps ' + steps.n + (steps.walking ? '  walking' : '') + '   walked ' + S.walk.toFixed(2) + '\n' +
+        'look ' + S.pan.x.toFixed(2) + ', ' + S.pan.y.toFixed(2) + '   tilt ' + S.turnP.x.toFixed(2) + ', ' + S.turnP.y.toFixed(2) + '\n' +
+        'secure ' + window.isSecureContext + '   screen ' + (((screen.orientation && screen.orientation.angle) || window.orientation || 0)) + '°';
+    }, 400);
   }
 
   // ------------------------------------------------------------------ ambient life
@@ -629,6 +691,7 @@
     set: (seed, palette) => setStone(Stones.make(seed, Stones.find(palette))),
     frame: () => { if (!lost) draw(); },   // draw one frame now, without waiting for the next tick
     phone,
+    steps,
     idle,
   };
 

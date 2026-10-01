@@ -21,14 +21,16 @@ in `index.html` at it.
 |---|---|
 | Move the pointer | The stone turns, slowly; four depths follow at different speeds |
 | Tap or click | Another stone: fade to dark, draw a new one, fade back in (so does `N`) |
-| Turn with your phone | Like scanning a room: the stone is bigger than the screen, and the phone is a window onto it. Turn and the stone turns with you, almost one to one (56° of turning carries it one screen across), so you see more of it. Looking up, down or twisting the phone works too |
+| Turn with your phone | Like scanning a room: the stone is bigger than the screen, and the phone is a window onto it. Turn and the stone turns with you, almost one to one (56° of turning carries it one screen across), so you see more of it. Looking up or down works too. It follows where the back of the phone points, so it behaves the same held upright or sideways, and turning the phone in its own plane (upright to sideways) moves nothing |
 | Tilt your phone | The colours play, livelier than a pointer makes them. Hold still and the colour settles, while the place you are looking stays put. A hand's little tremors are ignored, so nothing fidgets |
-| Walk | Every real step you take carries you a stride further in, the near layers faster than the far ones, so you feel yourself travelling through it. Steps are counted from the accelerometer, so it only counts a steady walking rhythm: standing, fidgeting and shaking the phone add nothing. It cannot tell forwards from backwards |
+| Walk | Every real step you take carries you a stride further in, the near layers faster than the far ones, so you feel yourself travelling through it. Steps are counted from the accelerometer, and only a steady rhythm counts (about four steps, a few seconds, before it believes you): standing, turning the phone, tremor and the odd jolt add nothing, though a deliberate steady shake does count as walking. It cannot tell forwards from backwards |
 | Phone permission | Android just works. iPhones ask once, through a small "Enable motion" button. Until motion is on, dragging a finger steers it |
 | Leave it alone | Colour drifts and the shafts of light slide and breathe, very slowly |
 | `?seed=123456` | A specific stone (the console prints the address of every stone drawn) |
 | `?palette=Welo` | Force a palette, by name or number (0 to 5) |
-| `?dpr=1` · `?pixels=1500000` | Cap the render resolution, or the pixels drawn |
+| `?dpr=1` · `?pixels=1500000` | Cap the render resolution, or the pixels drawn (phones draw at up to 2x, others 1.5x, and the stone steps down by itself if the GPU can't keep up) |
+| `?debug` | A small readout on the phone: how many orientation and motion readings arrive per second, how hard you are bouncing, steps counted, where it is looking. If a sensor shows "none yet", the browser is not giving it to the page (it needs HTTPS and motion access) |
+| `?stride=0.2` | How far one step carries you, in screen heights (default 0.16) |
 
 **Every visit draws a new stone**: a palette, a pattern and a direction for the light, and it
 never repeats the palette of the visit before (remembered in `localStorage`, nothing is sent
@@ -102,7 +104,7 @@ next visit and unchanged files come back as a quick 304. No hard reload needed.
 - **Second-order colour**: a second lattice plane reflecting a second band, so red with a little
   violet reads as **magenta** and violet with a little red as **orchid**
 - **Flash** and **brilliance**: a domain lights up when its lattice planes line up with the
-  half-vector between light and eye; **scintillation** (glints along facet edges, pinfire sparks)
+  half-vector between light and eye
 - **Iridescence**: a **thin-film interference** sheen (**Newton's colours**) that slides with the
   viewing angle, and a rainbow drifting across every facet
 - **Prismatic dispersion**: light splitting into a thread of spectrum along the soft **bevels** of
@@ -111,9 +113,8 @@ next visit and unchanged files come back as a quick 304. No hard reload needed.
 - **Opalescence**: the milky scatter of the body (Rayleigh / Mie scattering, the **Tyndall effect**)
 - **Black-opal body tone** and **potch** (the dark, colourless stretches that make colour glow)
 - **Light shafts**: a few broad, soft **crepuscular rays** ("god rays", **Tyndall beams**) falling
-  through the stone the way sun falls through the water of a **cenote**, with **suspended
-  particulate** (dust motes) drifting in them; where light passes, the stone shines a little and
-  plays other colours. They are light from above, so turning only slides them slowly, and moving
+  through the stone the way sun falls through the water of a **cenote**; where light passes, the
+  stone shines a little and plays other colours. They are light from above, so turning only slides them slowly, and moving
   never makes more of them
 
 ### Computer-graphics techniques
@@ -131,7 +132,8 @@ next visit and unchanged files come back as a quick 304. No hard reload needed.
 - **Five depths**: a flowing bed, then far, mid, near and front mosaics, with **multi-plane
   parallax** and **lagged parallax** for the viscous feel
 - **Volumetric light, faked**: soft shafts as low-frequency noise in angle space around a far source, chromatically split
-- **Dome / stereographic lens mapping**, so the pattern swells toward the rim
+- **Dome / stereographic lens mapping**, so the pattern swells and shades toward the rim (the rim is
+  the edge of the screen whatever its shape, so a tall phone and a wide window look alike)
 - **Premultiplied alpha compositing**, **additive blending in linear light**, **soft-shoulder tone
   mapping**, a gentle **S-curve**, **sRGB** encoding
 - **Bloom** from the **mip chain** (`textureLod`), thresholded; **radial chromatic aberration**;
@@ -158,15 +160,24 @@ next visit and unchanged files come back as a quick 304. No hard reload needed.
 - **Responsive design**: CSS grid footer that changes shape, `clamp()` type, `env(safe-area-inset-*)`,
   `dvh`-safe full-bleed canvas, pointer and touch parity, double tap
 - **Device Orientation API** (the phone's gyroscope and magnetometer): a **world-locked "magic window"**,
-  as in AR and 360-degree viewers. The view direction (a compass bearing and an elevation) is worked
-  out from the Z-X'-Y'' Euler angles, the bearing is **unwrapped** so you can spin through full turns,
-  and it pans an **unbounded procedural stone** (noise and Voronoi never repeat, so there is always more
-  to see). Tilt is measured from a slow "rest" follower, so holding still lets the colour settle; axes
-  are remapped for the screen's rotation; the iOS permission prompt sits behind a button. Sensors need
-  HTTPS (or localhost). A **dead-band** (hysteresis) ignores hand tremor, so the stone drifts, never fidgets
-- **Pedometer**: steps counted from the accelerometer's magnitude (unchanged by how the phone is
-  turned) with a high-pass, a threshold and a refractory period, and counted only when several steps
-  keep a steady rhythm; each step adds a stride of travel with **depth-dependent parallax**
+  as in AR and 360-degree viewers. The three Euler angles the browser reports (Z-X'-Y'') are turned
+  straight into a **rotation matrix** and never used as angles again: held upright or sideways the angles
+  are ambiguous and leap about (**gimbal lock**, and the flip of gamma at 90 degrees), while the matrix is
+  always smooth. The view is the direction the back of the phone points: its heading is counted a reading
+  at a time, so it **unwraps** through full turns, and it is weighted down toward the floor and ceiling,
+  where a heading means little; a roll about the viewing axis moves nothing. It pans an **unbounded
+  procedural stone** (noise and Voronoi never repeat, so there is always more to see). Tilt is how the
+  screen's normal leans from a slow "rest" follower (so holding still lets the colour settle), measured
+  along the screen's own right and up, which makes it the same in any orientation; the iOS permission
+  prompt sits behind a button. Sensors need HTTPS (or localhost). A **dead-band** (hysteresis) ignores
+  hand tremor, so the stone drifts, never fidgets
+- **Pedometer**: the accelerometer's magnitude (unchanged by how the phone is turned) as a fraction of
+  gravity (so it is unit-free), **band-passed** with two exponential filters (tremor out, arm sway out),
+  with **peak detection** against a bar that follows the recent peak strength (so a careful hand and a
+  swinging pocket both count, and the weaker foot as well as the stronger), **hysteresis** and an
+  adaptive **refractory period** against double bumps, and a **rhythm test** on the median gap (a missed or
+  doubled step is forgiven, a shake is not a rhythm). Each step adds a stride of travel with
+  **depth-dependent parallax**
 - **Progressive enhancement**: `<noscript>` and a CSS gradient stand-in; `prefers-reduced-motion`
 - **Cache control** for static hosting (`Cache-Control: max-age=0, must-revalidate`)
 
