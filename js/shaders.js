@@ -255,7 +255,7 @@ vec4 mosaic(Mosaic m, vec2 q, float soft, vec3 L, vec3 H, float t, vec3 lit) {
   Vor   v  = voronoi(x, m.jitter, m.seed);
   float hs = hash12(v.id1 + v.id2 + m.seed);
   float dw = wall(v);
-  float fc = soft * m.feather * m.scale * mix(0.4, 4.0, hs * hs);
+  float fc = soft * m.feather * m.scale * mix(0.45, 6.0, hs * hs);
   float fw = 0.6 * fc + 0.008 * m.scale;
 
   vec4 c = opalCell(m, x, v.id1, v.r1, L, H, t);
@@ -283,9 +283,9 @@ void main() {
   vec2  p  = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
   float t  = uTime;
 
-  // The rim of the lens is the edge of the screen, whatever shape the screen is: a tall phone
-  // gets the same swell, softness and shade at its edges as a wide window does at its own.
-  vec2  pn = (gl_FragCoord.xy / uRes - 0.5) * vec2(1.6, 1.0);
+  // How far from the middle, for the lens below. A tall screen is measured a little by its own
+  // shape too, so the top and bottom of a phone are not left wholly in the dark and out of focus.
+  vec2  pn = mix(p, (gl_FragCoord.xy / uRes - 0.5) * vec2(1.6, 1.0), 0.25);
   float r2 = dot(pn, pn);
 
   // Looking into a dome: toward the rim the surface is stretched, so the pattern swells
@@ -294,7 +294,7 @@ void main() {
   vec2 pw = p + uPan;
 
   // lens fall-off toward the rim, plus the focus pull on entry
-  float soft   = 0.002 + 0.005 * r2 + 0.45 * uFocus;
+  float soft   = 0.003 + 0.016 * r2 + 0.45 * uFocus;
   float detail = 1.0 - uFocus;
 
   // ---- light shafts: the source sits far above the stone, and leans with the pointer ---
@@ -332,17 +332,17 @@ void main() {
   vec3  cA = spec(lamA) * smoothstep(0.28, 0.80, f);
 
   // where the stone is richest, and where it rests
-  float dens = mix(0.12, 1.0, smoothstep(0.40 + uPair.w, 0.68 + uPair.w, fbm2(pw * 0.9 + uSeed * 1.3 + vec2(0.0, t * 0.0015))));
+  float dens = mix(0.08, 1.0, smoothstep(0.40 + uPair.w, 0.68 + uPair.w, fbm2(pw * 0.9 + uSeed * 1.3 + vec2(0.0, t * 0.0015))));
   float hz   = fbm2(pw * 0.6 + uSeed * 0.9 + vec2(t * 0.001, 4.0));
   float haze = mix(0.15, 1.0, smoothstep(0.30, 0.70, hz));
 
   // ---- four depths of domains ----------------------------------------------------------
   float sc   = uStyleA.x;
   float tu   = uStyleA.w;
-  float fore = clamp(0.5 * uStyleB.w + 0.08, 0.14, 0.30);
+  float fore = clamp(0.68 * uStyleB.w + 0.15, 0.26, 0.44);
 
   // far: large and feathered, an atmosphere of colour
-  Mosaic m0 = Mosaic(sc * 0.48, tu + 0.30, 1.0, 0.30, 0.95, uSeed + 11.0, 0.50, uFar.x, uFar.y, uFar.z, 6.0, 0.0, 1.0, 1.1, 0.0, 1.0);
+  Mosaic m0 = Mosaic(sc * 0.48, tu + 0.30, 1.0, 0.30, 0.95, uSeed + 11.0, 0.50, uFar.x, uFar.y, uFar.z, 6.0, 0.0, 1.0, 2.0, 0.0, 1.0);
   vec4   M0 = mosaic(m0, ps + uShift[0], soft, L, H, t, lit);
 
   // mid: the main mosaic
@@ -354,11 +354,11 @@ void main() {
   vec4   M2 = mosaic(m2, ps + uShift[2] * 0.9 + vec2(0.05, -0.03), soft, L, H, t, lit);
 
   // front: big, soft plates of glass close to the eye, mostly rim
-  Mosaic m3 = Mosaic(sc * 0.55, tu - 0.50, 1.0, 0.35, 0.95, uSeed + 67.0, 0.55, uPal.x - 8.0, uPal.y, uPal.z, 5.0, 0.0, fore, 0.8, 0.55, 0.55);
-  vec4   M3 = mosaic(m3, ps + uShift[3], soft, L, H, t, lit);
+  Mosaic m3 = Mosaic(sc * 0.55, tu - 0.50, 1.0, 0.35, 0.95, uSeed + 67.0, 0.55, uPal.x - 8.0, uPal.y, uPal.z, 5.0, 0.0, fore, 2.2, 0.55, 0.5);
+  vec4   M3 = mosaic(m3, ps + uShift[3], soft * 1.25, L, H, t, lit);
 
-  vec3 E = (M0.rgb * 0.12 * haze + (M1.rgb * (1.0 - 0.85 * M2.a) + M2.rgb * 0.85) * dens) * uGain;
-  E = E * (1.0 - 0.20 * M3.a) + M3.rgb * 0.36 * uGain * mix(0.20, 1.0, dens) * (1.0 + 1.2 * ray);
+  vec3 E = (M0.rgb * 0.16 * haze + (M1.rgb * (1.0 - 0.85 * M2.a) + M2.rgb * 0.85) * dens) * uGain;
+  E = E * (1.0 - 0.20 * M3.a) + M3.rgb * 0.39 * uGain * mix(0.27, 1.0, dens) * (1.0 + 1.2 * ray);
 
   // ---- iridescence: a soap-film swirl that slides with the viewing angle ---------------
   vec3  nF    = normalize(vec3((q - 0.5) * 0.9 + uTilt * 1.4, 1.0));
@@ -371,15 +371,15 @@ void main() {
 
   // ---- compose in linear light ---------------------------------------------------------
   float gain  = uBloom * (1.0 + 0.08 * uEnergy);
-  float shine = 1.0 + 0.35 * ray;                       // where light passes, the stone shines
+  float shine = 1.0 + 0.40 * ray;                       // where light passes, the stone shines
   float glow  = exp(-length(vec2((p.x - src.x) * 0.55, p.y - 0.9)) * 1.5);
 
   vec3 col = body;
-  col += cA * 0.06 * gain;
+  col += cA * 0.08 * gain;
   col += E * 0.95 * gain * (1.0 + 0.5 * band * (1.0 + 0.4 * uEnergy)) * shine;
   col += iri * sheen * 0.075 * uIri * uStyleB.y * gain * detail * (0.5 + 1.2 * ray);
-  col += rays * uRayCol * 0.022 * gain;                 // the shafts themselves, scattering in the milk
-  col += uRayCol * glow * 0.025 * uRays * gain;
+  col += rays * uRayCol * 0.028 * gain;                 // the shafts themselves, scattering in the milk
+  col += uRayCol * glow * 0.03 * uRays * gain;
 
   // peripheral vignette, exposure, soft-shoulder tone map, a gentle S-curve, sRGB
   float vig = smoothstep(1.30, 0.10, length(pn * vec2(0.82, 1.10)));
@@ -427,7 +427,7 @@ void main() {
          + textureLod(uTex, uv, 3.0).rgb * 0.30
          + textureLod(uTex, uv, 4.0).rgb * 0.25
          + textureLod(uTex, uv, 5.0).rgb * 0.15;
-  g = max(g - 0.20, 0.0) * 1.6;
+  g = max(g - 0.18, 0.0) * 1.6;
   col = 1.0 - (1.0 - col) * (1.0 - g * uGlow);
 
   float n = hash12(gl_FragCoord.xy + fract(uTime * 0.71) * 53.1) + hash12(gl_FragCoord.xy * 1.61 + 5.7 + fract(uTime * 0.43) * 29.0) - 1.0;

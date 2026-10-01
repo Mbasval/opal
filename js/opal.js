@@ -33,7 +33,7 @@
     stride: Number(params.get('stride')) || 0.16,  // how far one real step carries you through the stone, in screen heights
     lag: [5.0, 3.6, 2.4, 1.8],                // seconds each depth takes to settle; deeper is more viscous
     idle: 0.12,                               // ambient drift as a share of full pointer travel
-    glow: 0.5,                                // bloom strength
+    glow: 0.6,                                // bloom strength
     rays: 1,                                  // light shafts, 0 = none
     iridescence: 1,
     brilliance: 1,

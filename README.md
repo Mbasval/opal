@@ -132,8 +132,9 @@ next visit and unchanged files come back as a quick 304. No hard reload needed.
 - **Five depths**: a flowing bed, then far, mid, near and front mosaics, with **multi-plane
   parallax** and **lagged parallax** for the viscous feel
 - **Volumetric light, faked**: soft shafts as low-frequency noise in angle space around a far source, chromatically split
-- **Dome / stereographic lens mapping**, so the pattern swells and shades toward the rim (the rim is
-  the edge of the screen whatever its shape, so a tall phone and a wide window look alike)
+- **Dome / stereographic lens mapping**, so the pattern swells, softens and shades toward the rim,
+  leaving calm, open space around the sharper facets (a tall screen is measured a little by its own
+  shape too, so the top and bottom of a phone are not left wholly in the dark)
 - **Premultiplied alpha compositing**, **additive blending in linear light**, **soft-shoulder tone
   mapping**, a gentle **S-curve**, **sRGB** encoding
 - **Bloom** from the **mip chain** (`textureLod`), thresholded; **radial chromatic aberration**;
