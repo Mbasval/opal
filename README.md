@@ -19,12 +19,13 @@ in `index.html` at it.
 
 | | |
 |---|---|
-| Move the pointer | The stone turns; four depths follow at different speeds and the shafts lean |
+| Move the pointer | The stone turns, slowly; four depths follow at different speeds |
+| Tap or click | Another stone: fade to dark, draw a new one, fade back in (so does `N`) |
 | Turn with your phone | Like scanning a room: the stone is bigger than the screen, and the phone is a window onto it. Turn and the stone turns with you, almost one to one (56° of turning carries it one screen across), so you see more of it. Looking up, down or twisting the phone works too |
-| Tilt your phone | The colours play, much livelier than a pointer does. Hold still and the colour settles, while the place you are looking stays put |
+| Tilt your phone | The colours play, livelier than a pointer makes them. Hold still and the colour settles, while the place you are looking stays put. A hand's little tremors are ignored, so nothing fidgets |
+| Walk | Every real step you take carries you a stride further in, the near layers faster than the far ones, so you feel yourself travelling through it. Steps are counted from the accelerometer, so it only counts a steady walking rhythm: standing, fidgeting and shaking the phone add nothing. It cannot tell forwards from backwards |
 | Phone permission | Android just works. iPhones ask once, through a small "Enable motion" button. Until motion is on, dragging a finger steers it |
 | Leave it alone | Colour drifts and the shafts of light slide and breathe, very slowly |
-| `N`, or double tap / double click | Another stone: fade to dark, draw a new one, fade back in |
 | `?seed=123456` | A specific stone (the console prints the address of every stone drawn) |
 | `?palette=Welo` | Force a palette, by name or number (0 to 5) |
 | `?dpr=1` · `?pixels=1500000` | Cap the render resolution, or the pixels drawn |
@@ -41,7 +42,7 @@ steps down if it ever can't keep 60 fps. `prefers-reduced-motion` eases all moti
 In the console, `opal.config` is live. Try `opal.config.rays = 0`, `opal.config.brilliance = 1.6`,
 `opal.config.iridescence = 0` or `opal.config.tilt = 0.2` to feel what each knob does. For the phone,
 `opal.config.lookFov` is how many degrees of turning carry the stone one screen across (smaller turns
-it faster), and `phoneTilt` and `phoneShift` set how lively the tilt is.
+it faster), `phoneTilt` and `phoneShift` set how lively the tilt is, and `stride` how far one step carries you.
 `opal.set(123456, 'Welo')` shows a stone straight away.
 
 ## The stones
@@ -109,9 +110,11 @@ next visit and unchanged files come back as a quick 304. No hard reload needed.
   line looks like nothing inside an opal)
 - **Opalescence**: the milky scatter of the body (Rayleigh / Mie scattering, the **Tyndall effect**)
 - **Black-opal body tone** and **potch** (the dark, colourless stretches that make colour glow)
-- **Light shafts**: **crepuscular rays** ("god rays", **Tyndall beams**) falling through the
-  stone the way sun falls through the water of a **cenote**, with **suspended particulate**
-  (dust motes) drifting in them; where light passes, the stone shines and plays other colours
+- **Light shafts**: a few broad, soft **crepuscular rays** ("god rays", **Tyndall beams**) falling
+  through the stone the way sun falls through the water of a **cenote**, with **suspended
+  particulate** (dust motes) drifting in them; where light passes, the stone shines a little and
+  plays other colours. They are light from above, so turning only slides them slowly, and moving
+  never makes more of them
 
 ### Computer-graphics techniques
 
@@ -127,7 +130,7 @@ next visit and unchanged files come back as a quick 304. No hard reload needed.
 - **Physically inspired shading**: Bragg's law plus a **Blinn half-vector** flash
 - **Five depths**: a flowing bed, then far, mid, near and front mosaics, with **multi-plane
   parallax** and **lagged parallax** for the viscous feel
-- **Volumetric light, faked**: shafts as noise in angle space around a far source, chromatically split
+- **Volumetric light, faked**: soft shafts as low-frequency noise in angle space around a far source, chromatically split
 - **Dome / stereographic lens mapping**, so the pattern swells toward the rim
 - **Premultiplied alpha compositing**, **additive blending in linear light**, **soft-shoulder tone
   mapping**, a gentle **S-curve**, **sRGB** encoding
@@ -160,7 +163,10 @@ next visit and unchanged files come back as a quick 304. No hard reload needed.
   and it pans an **unbounded procedural stone** (noise and Voronoi never repeat, so there is always more
   to see). Tilt is measured from a slow "rest" follower, so holding still lets the colour settle; axes
   are remapped for the screen's rotation; the iOS permission prompt sits behind a button. Sensors need
-  HTTPS (or localhost)
+  HTTPS (or localhost). A **dead-band** (hysteresis) ignores hand tremor, so the stone drifts, never fidgets
+- **Pedometer**: steps counted from the accelerometer's magnitude (unchanged by how the phone is
+  turned) with a high-pass, a threshold and a refractory period, and counted only when several steps
+  keep a steady rhythm; each step adds a stride of travel with **depth-dependent parallax**
 - **Progressive enhancement**: `<noscript>` and a CSS gradient stand-in; `prefers-reduced-motion`
 - **Cache control** for static hosting (`Cache-Control: max-age=0, must-revalidate`)
 

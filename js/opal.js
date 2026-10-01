@@ -25,13 +25,14 @@
     minQuality: 0.5,                          // the adaptive floor
     fps: 60,
     motion: reduced ? 0.3 : 1,                // global scale on everything that moves
-    tilt: 0.078,                              // how far the pointer turns the stone at the screen edge (radians)
-    parallax: [0.010, 0.024, 0.048, 0.062],   // far, mid, near, front travel, in screen heights
-    phoneTilt: 3.4,                           // on a phone, how much livelier the tilt is than a pointer's
-    phoneShift: 2.6,                          // and the depth travel
+    tilt: 0.066,                              // how far the pointer turns the stone at the screen edge (radians)
+    parallax: [0.008, 0.019, 0.038, 0.050],   // far, mid, near, front travel, in screen heights
+    phoneTilt: 2.6,                           // on a phone, how much livelier the tilt is than a pointer's
+    phoneShift: 1.5,                          // and the depth travel
     lookFov: 56,                              // degrees of turning that carry the stone one screen width across
-    lag: [3.8, 2.7, 1.8, 1.3],                // seconds each depth takes to settle; deeper is more viscous
-    idle: 0.18,                               // ambient drift as a share of full pointer travel
+    stride: 0.14,                             // how far one real step carries you through the stone, in screen heights
+    lag: [5.0, 3.6, 2.4, 1.8],                // seconds each depth takes to settle; deeper is more viscous
+    idle: 0.12,                               // ambient drift as a share of full pointer travel
     glow: 0.7,                                // bloom strength
     rays: 1,                                  // light shafts, 0 = none
     iridescence: 1,
@@ -51,6 +52,7 @@
     turnP: { x: 0, y: 0 },  // the same two, from a phone: it wants a quicker answer than a pointer
     depthP: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }],
     pan: { x: 0, y: 0 },    // where the phone is looking: the stone is bigger than the screen
+    walk: 0,                // how far you have walked into it, in screen heights
   };
 
   // ------------------------------------------------------------------ this visit's stone
@@ -234,22 +236,23 @@
   // ------------------------------------------------------------------ steering: slow and viscous
   const followX = S.depth.map((d, i) => gsap.quickTo(d, 'x', { duration: CFG.lag[i], ease: 'power3.out' }));
   const followY = S.depth.map((d, i) => gsap.quickTo(d, 'y', { duration: CFG.lag[i], ease: 'power3.out' }));
-  const turnX = gsap.quickTo(S.turn, 'x', { duration: 2.2, ease: 'power3.out' });
-  const turnY = gsap.quickTo(S.turn, 'y', { duration: 2.2, ease: 'power3.out' });
+  const turnX = gsap.quickTo(S.turn, 'x', { duration: 3.0, ease: 'power3.out' });
+  const turnY = gsap.quickTo(S.turn, 'y', { duration: 3.0, ease: 'power3.out' });
   const energyTo = gsap.quickTo(S, 'energy', { duration: 1.4, ease: 'power2.out' });
   const calm = gsap.delayedCall(0.18, () => energyTo(0)).pause();
 
-  // a phone in the hand wants a quicker answer than a pointer, and looking around quicker still
-  const lagP = [1.4, 1.0, 0.7, 0.5];
+  // a phone in the hand wants a quicker answer than a pointer, but never a nervous one
+  const lagP = [2.8, 2.2, 1.7, 1.3];
   const followXP = S.depthP.map((d, i) => gsap.quickTo(d, 'x', { duration: lagP[i], ease: 'power3.out' }));
   const followYP = S.depthP.map((d, i) => gsap.quickTo(d, 'y', { duration: lagP[i], ease: 'power3.out' }));
-  const turnXP = gsap.quickTo(S.turnP, 'x', { duration: 0.9, ease: 'power3.out' });
-  const turnYP = gsap.quickTo(S.turnP, 'y', { duration: 0.9, ease: 'power3.out' });
-  const panX = gsap.quickTo(S.pan, 'x', { duration: 0.22, ease: 'power2.out' });
-  const panY = gsap.quickTo(S.pan, 'y', { duration: 0.22, ease: 'power2.out' });
+  const turnXP = gsap.quickTo(S.turnP, 'x', { duration: 1.8, ease: 'power3.out' });
+  const turnYP = gsap.quickTo(S.turnP, 'y', { duration: 1.8, ease: 'power3.out' });
+  const panX = gsap.quickTo(S.pan, 'x', { duration: 0.55, ease: 'power2.out' });
+  const panY = gsap.quickTo(S.pan, 'y', { duration: 0.55, ease: 'power2.out' });
+  const walkTo = gsap.quickTo(S, 'walk', { duration: 1.6, ease: 'sine.out' });
 
   // see "the phone itself", below
-  const phone = { on: false, rest: null, x: 0, y: 0, t: 0, yaw: 0, prev: 0, base: null, panX: 0, panY: 0 };
+  const phone = { on: false, rest: null, x: 0, y: 0, t: 0, yaw: 0, prev: 0, base: null, panX: 0, panY: 0, hx: 0, hy: 0, yawH: 0, pitchH: 0 };
 
   // Everything that steers the stone, a pointer or a phone, comes through here: x and y run
   // -1..1 across the screen, and energy says how lively the movement was.
@@ -286,27 +289,24 @@
     energyTo(0);
   }
 
-  // A double tap (or double click) draws another stone: the keyboard-free way to press N.
+  // A tap, or a click, draws another stone. A press that lingers or wanders is a drag, not a tap.
   let down = null;
-  let lastTap = null;
+  let lockUntil = 0;
 
   addEventListener('pointerdown', (e) => {
     aim(e);
-    down = { t: performance.now(), x: e.clientX, y: e.clientY };
+    if (e.isPrimary) down = { t: performance.now(), x: e.clientX, y: e.clientY };
   }, { passive: true });
 
   addEventListener('pointerup', (e) => {
     if (e.pointerType === 'touch' && !phone.on) rest();
-    if (!down || (e.target.closest && e.target.closest('a, button'))) return;
+    if (!e.isPrimary || !down || (e.target.closest && e.target.closest('a, button'))) return;
     const now = performance.now();
     const tapped = now - down.t < 260 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 14;
     down = null;
-    if (!tapped) { lastTap = null; return; }
-    if (lastTap && now - lastTap.t < 360 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40) {
-      lastTap = null;
+    if (tapped && now > lockUntil) {
+      lockUntil = now + 1800;                              // let one change finish before the next
       reseed();
-    } else {
-      lastTap = { t: now, x: e.clientX, y: e.clientY };
     }
   });
 
@@ -318,17 +318,23 @@
   // ------------------------------------------------------------------ the phone itself
   // The stone is bigger than the screen, and the phone is a window onto it. Turn the way you
   // would to scan a room and the stone turns with you, almost one to one: you look around the
-  // inside of the opal and see more of it. (A phone cannot tell how far it has slid through the
-  // air, only where it is pointing.) Tilting it makes the colours play, much livelier than a
-  // pointer does: that part is measured from a "rest" which follows the phone over about half a
-  // minute, so hold it still and the colour settles, while the place you are looking stays put.
+  // inside of the opal and see more of it. Tilting makes the colours play. A hand is never
+  // perfectly still, so the little movements are ignored and only deliberate ones followed,
+  // and everything answers slowly: it should feel like drifting, never like fidgeting.
+  // Tilt is measured from a "rest" which follows the phone over about half a minute, so hold
+  // still and the colour settles, while the place you are looking stays put.
+  // Walking is a pedometer: every real step you take carries you a stride further in.
   const how = document.querySelector('.hint .how');
+  const tapHint = document.querySelector('.hint .tap');
   const pill = document.querySelector('.motion');
   const say = (text) => { if (how) how.textContent = text; };
-  const wrap = (d) => (((d + 180) % 360) + 360) % 360 - 180;
   const wrapRad = (d) => (((d + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
-  const TILT_DEG = 13;   // degrees of tilt that carry the colour the whole way across
+  const TILT_DEG = 15;                    // degrees of tilt that carry the colour the whole way across
+  const TILT_BAND = 0.1;                  // and the tilt that is ignored, about a degree and a half
+  const LOOK_BAND = (2 * Math.PI) / 180;   // two degrees of turning are ignored too
+  const hold = (held, input, band) => (input > held + band ? input - band : input < held - band ? input + band : held);
 
+  if (tapHint) tapHint.textContent = coarse ? 'tap for another.' : 'click for another.';
   if (coarse) say('Drag to turn it.');
 
   function drivePhone(x, y, energy) {
@@ -361,7 +367,7 @@
     if (!phone.on) {
       phone.on = true;
       rest();                                             // the phone steers now, not the pointer
-      say('Turn to look around.');
+      say('Turn to look around, walk to explore.');
       if (pill) gsap.to(pill, { autoAlpha: 0, duration: 0.8 });
     }
 
@@ -377,29 +383,35 @@
     home.g += dg * follow;
 
     // the phone's axes belong to its body, the screen's to the way it is held
-    const held = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+    const turned = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
     let sx = dg;
     let sy = db;
-    if (held === 90) { sx = db; sy = -dg; }
-    else if (Math.abs(held) === 180) { sx = -dg; sy = -db; }
-    else if (held === 270 || held === -90) { sx = -db; sy = dg; }
+    if (turned === 90) { sx = db; sy = -dg; }
+    else if (Math.abs(turned) === 180) { sx = -dg; sy = -db; }
+    else if (turned === 270 || turned === -90) { sx = -db; sy = dg; }
 
-    const x = gsap.utils.clamp(-1, 1, sx / TILT_DEG);
-    const y = gsap.utils.clamp(-1, 1, sy / TILT_DEG);
+    phone.hx = hold(phone.hx, sx / TILT_DEG, TILT_BAND);
+    phone.hy = hold(phone.hy, sy / TILT_DEG, TILT_BAND);
+    const x = gsap.utils.clamp(-1, 1, phone.hx);
+    const y = gsap.utils.clamp(-1, 1, phone.hy);
 
     // ---- look: where the phone is pointing, which never settles back ----
     const dir = lookDir(e.alpha || 0, e.beta, e.gamma);
     if (!phone.base) {
-      phone.base = { yaw: phone.yaw, pitch: dir.elevation, x: phone.panX, y: phone.panY };
+      phone.yawH = phone.yaw;
+      phone.pitchH = dir.elevation;
+      phone.base = { yaw: phone.yawH, pitch: phone.pitchH, x: phone.panX, y: phone.panY };
       phone.prev = dir.bearing;
     }
     if (e.alpha != null && dir.level > 0.3) {
       phone.yaw += wrapRad(dir.bearing - phone.prev);     // keep counting through a full turn
       phone.prev = dir.bearing;
     }
+    phone.yawH = hold(phone.yawH, phone.yaw, LOOK_BAND);
+    phone.pitchH = hold(phone.pitchH, dir.elevation, LOOK_BAND);
     const K = (180 / Math.PI) / CFG.lookFov;              // screen widths per radian of turning
-    const lookX = phone.base.x + (phone.yaw - phone.base.yaw) * K;
-    const lookY = phone.base.y + (dir.elevation - phone.base.pitch) * K;
+    const lookX = phone.base.x + (phone.yawH - phone.base.yaw) * K;
+    const lookY = phone.base.y + (phone.pitchH - phone.base.pitch) * K;
     panX(lookX);
     panY(lookY);
 
@@ -415,8 +427,60 @@
     drivePhone(x, y, Math.min(1, Math.max(tiltSpeed * 0.5, lookSpeed * 0.6)));
   }
 
+  // ---- walking ----
+  // Bouncing is what walking does to a phone, and turning the phone changes none of it: the
+  // strength of the pull on the accelerometer stays the same however it is held. A step is a
+  // clean rise of that bounce, not too soon after the last. Walking is steady, so it takes
+  // several steps with much the same gap between them to count (a shake is not a rhythm), and
+  // from then on each step carries you a stride further. The glide that follows is slow.
+  const steps = { g: 9.81, s: 0, t: 0, above: false, last: 0, gaps: [], walking: false, goal: 0 };
+  const STEP_UP = 0.9;
+  const STEP_DOWN = 0.3;
+
+  function onStep(now) {
+    const gap = now - steps.last;
+    if (gap < 280) return;                                // too quick to be a step
+    steps.last = now;
+    if (gap > 1100) {                                     // too long: a pause, so start counting again
+      steps.gaps.length = 0;
+      steps.walking = false;
+      return;
+    }
+    steps.gaps.push(gap);
+    if (steps.gaps.length > 3) steps.gaps.shift();
+    if (steps.gaps.length < 3) return;
+    if (Math.max(...steps.gaps) > Math.min(...steps.gaps) * 1.5) {   // not a rhythm
+      steps.walking = false;
+      return;
+    }
+    steps.goal += (steps.walking ? 1 : 4) * CFG.stride;   // the first time, credit the steps already taken
+    steps.walking = true;
+    walkTo(steps.goal);
+  }
+
+  function onMotion(e) {
+    const a = e.accelerationIncludingGravity;
+    if (!a || a.x == null || a.y == null || a.z == null) return;
+    const now = performance.now();
+    const dt = Math.min(0.1, Math.max(0.004, (now - steps.t) / 1000));
+    steps.t = now;
+
+    const pull = Math.hypot(a.x, a.y, a.z);
+    steps.g += (pull - steps.g) * (1 - Math.exp(-dt / 1.5));                   // gravity, and how it is held
+    steps.s += (pull - steps.g - steps.s) * (1 - Math.exp(-dt / 0.07));        // the bounce, with tremor smoothed out
+
+    if (!steps.above && steps.s > STEP_UP) { steps.above = true; onStep(now); }
+    else if (steps.above && steps.s < STEP_DOWN) steps.above = false;
+  }
+
   if (window.DeviceOrientationEvent) addEventListener('deviceorientation', onTilt, { passive: true });
-  document.addEventListener('visibilitychange', () => { phone.rest = null; phone.base = null; });   // pick up the phone again: new rest, same place
+  if (window.DeviceMotionEvent) addEventListener('devicemotion', onMotion, { passive: true });
+  document.addEventListener('visibilitychange', () => {   // pick up the phone again: new rest, same place
+    phone.rest = null;
+    phone.base = null;
+    steps.gaps.length = 0;
+    steps.walking = false;
+  });
 
   // iPhones keep motion behind a question, which can only be asked after a tap
   if (pill && coarse && window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') {
@@ -428,6 +492,10 @@
         .then((state) => {
           if (state !== 'granted') say('Drag to turn it.');
           gsap.to(pill, { autoAlpha: 0, duration: 0.8 });
+          // one answer covers both, but ask for the step counter's too, in case it wants its own
+          if (state === 'granted' && window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function') {
+            DeviceMotionEvent.requestPermission().catch(() => {});
+          }
         });
     });
   }
@@ -463,7 +531,7 @@
     .fromTo('.mark', { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 3, ease: 'power2.out' }, 5)
     .fromTo('.about, .credit', { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 3, ease: 'power2.out', stagger: 0.5 }, 6);
 
-  // Press N (or double tap) for another stone: fade to dark, draw a new one, fade back in.
+  // Press N, or tap or click, for another stone: fade to dark, draw a new one, fade back in.
   let shuffle;
   function reseed(seed, palette) {
     shuffle?.kill();
@@ -481,6 +549,7 @@
 
   // ------------------------------------------------------------------ frame
   const shifts = new Float32Array(8);
+  const WALK_DEPTH = [-0.35, -0.12, 0.2, 0.5];   // walking carries the near layers further than the far ones: depth
   let lost = false;
 
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
@@ -497,10 +566,10 @@
 
     for (let i = 0; i < 4; i++) {
       shifts[i * 2] = (S.depth[i].x + S.depthP[i].x * sg + idle.x * CFG.idle) * CFG.parallax[i] * m;
-      shifts[i * 2 + 1] = (S.depth[i].y + S.depthP[i].y * sg + idle.y * CFG.idle) * CFG.parallax[i] * m;
+      shifts[i * 2 + 1] = (S.depth[i].y + S.depthP[i].y * sg + idle.y * CFG.idle) * CFG.parallax[i] * m + S.walk * WALK_DEPTH[i];
     }
 
-    // a narrow screen sees fewer shafts across it, so pack more into the angle
+    // a narrow screen sees a smaller slice of the fan, so give it a little more
     const narrow = gsap.utils.clamp(0, 1, (1 - w / h) / 0.55);
     const ray = stone.ray;
 
@@ -513,8 +582,8 @@
     gl.uniform2f(u.uTilt, (tx + idle.x * CFG.idle) * CFG.tilt * m, (ty + idle.y * CFG.idle) * CFG.tilt * m);
     gl.uniform2fv(u.uShift, shifts);
     gl.uniform2f(u.uLight, (idle.y * 0.05 + tx * 0.06) * m, (idle.x * 0.04 + ty * 0.05) * m);
-    gl.uniform2f(u.uPan, S.pan.x, S.pan.y);
-    gl.uniform1f(u.uHue, idle.hue * 6 * m);
+    gl.uniform2f(u.uPan, S.pan.x, S.pan.y + S.walk);
+    gl.uniform1f(u.uHue, idle.hue * 4 * m);
     gl.uniform1f(u.uEnergy, S.energy * m);
     gl.uniform1f(u.uReveal, S.reveal);
     gl.uniform1f(u.uBloom, S.bloom);
@@ -524,7 +593,7 @@
     gl.uniform2f(u.uSway, idle.rayA * m, idle.rayB);
     gl.uniform1f(u.uIri, CFG.iridescence);
     gl.uniform1f(u.uBril, CFG.brilliance);
-    gl.uniform4f(u.uRay, ray[0], ray[1], ray[2] * (1 + 0.8 * narrow), ray[3]);
+    gl.uniform4f(u.uRay, ray[0], ray[1], ray[2] * (1 + 0.35 * narrow), ray[3]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     u = post.u;
