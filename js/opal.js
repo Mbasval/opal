@@ -27,6 +27,9 @@
     motion: reduced ? 0.3 : 1,                // global scale on everything that moves
     tilt: 0.078,                              // how far the pointer turns the stone at the screen edge (radians)
     parallax: [0.010, 0.024, 0.048, 0.062],   // far, mid, near, front travel, in screen heights
+    phoneTilt: 3.4,                           // on a phone, how much livelier the tilt is than a pointer's
+    phoneShift: 2.6,                          // and the depth travel
+    lookFov: 56,                              // degrees of turning that carry the stone one screen width across
     lag: [3.8, 2.7, 1.8, 1.3],                // seconds each depth takes to settle; deeper is more viscous
     idle: 0.18,                               // ambient drift as a share of full pointer travel
     glow: 0.7,                                // bloom strength
@@ -45,6 +48,9 @@
     flash: -1.3,            // rolling flash position
     turn: { x: 0, y: 0 },   // pointer, smoothed, for the tilt of the stone
     depth: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }],  // pointer, smoothed per depth
+    turnP: { x: 0, y: 0 },  // the same two, from a phone: it wants a quicker answer than a pointer
+    depthP: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }],
+    pan: { x: 0, y: 0 },    // where the phone is looking: the stone is bigger than the screen
   };
 
   // ------------------------------------------------------------------ this visit's stone
@@ -233,7 +239,17 @@
   const energyTo = gsap.quickTo(S, 'energy', { duration: 1.4, ease: 'power2.out' });
   const calm = gsap.delayedCall(0.18, () => energyTo(0)).pause();
 
-  const phone = { on: false, rest: null, x: 0, y: 0, t: 0 };   // see "the phone itself", below
+  // a phone in the hand wants a quicker answer than a pointer, and looking around quicker still
+  const lagP = [1.4, 1.0, 0.7, 0.5];
+  const followXP = S.depthP.map((d, i) => gsap.quickTo(d, 'x', { duration: lagP[i], ease: 'power3.out' }));
+  const followYP = S.depthP.map((d, i) => gsap.quickTo(d, 'y', { duration: lagP[i], ease: 'power3.out' }));
+  const turnXP = gsap.quickTo(S.turnP, 'x', { duration: 0.9, ease: 'power3.out' });
+  const turnYP = gsap.quickTo(S.turnP, 'y', { duration: 0.9, ease: 'power3.out' });
+  const panX = gsap.quickTo(S.pan, 'x', { duration: 0.22, ease: 'power2.out' });
+  const panY = gsap.quickTo(S.pan, 'y', { duration: 0.22, ease: 'power2.out' });
+
+  // see "the phone itself", below
+  const phone = { on: false, rest: null, x: 0, y: 0, t: 0, yaw: 0, prev: 0, base: null, panX: 0, panY: 0 };
 
   // Everything that steers the stone, a pointer or a phone, comes through here: x and y run
   // -1..1 across the screen, and energy says how lively the movement was.
@@ -300,19 +316,43 @@
   addEventListener('blur', rest);
 
   // ------------------------------------------------------------------ the phone itself
-  // Tilt or turn the phone and the stone turns with it, the way an opal does in the hand.
-  // Tilting is the phone's pitch and roll; panning is turning it about the vertical. (A phone
-  // cannot tell how far it has slid through the air, only how it is being held.) The first
-  // reading is "rest", and rest follows the phone over about half a minute, so hold it still
-  // and the stone settles.
+  // The stone is bigger than the screen, and the phone is a window onto it. Turn the way you
+  // would to scan a room and the stone turns with you, almost one to one: you look around the
+  // inside of the opal and see more of it. (A phone cannot tell how far it has slid through the
+  // air, only where it is pointing.) Tilting it makes the colours play, much livelier than a
+  // pointer does: that part is measured from a "rest" which follows the phone over about half a
+  // minute, so hold it still and the colour settles, while the place you are looking stays put.
   const how = document.querySelector('.hint .how');
   const pill = document.querySelector('.motion');
   const say = (text) => { if (how) how.textContent = text; };
   const wrap = (d) => (((d + 180) % 360) + 360) % 360 - 180;
-  const TILT_DEG = 24;   // degrees of tilt that carry the stone the whole way across
-  const PAN_DEG = 60;    // and of turning
+  const wrapRad = (d) => (((d + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+  const TILT_DEG = 13;   // degrees of tilt that carry the colour the whole way across
 
   if (coarse) say('Drag to turn it.');
+
+  function drivePhone(x, y, energy) {
+    followXP.forEach((f) => f(x));
+    followYP.forEach((f) => f(y));
+    turnXP(x);
+    turnYP(y);
+    energyTo(energy);
+    calm.restart(true);
+  }
+
+  // Where the back of the phone is pointing, as a compass bearing and an elevation, from the
+  // three angles the sensors report (Z-X'-Y'' order, as the W3C defines them). `level` says how
+  // near the horizon it looks: a bearing means nothing when it points straight up or down.
+  function lookDir(alpha, beta, gamma) {
+    const r = Math.PI / 180;
+    const a = alpha * r;
+    const b = beta * r;
+    const g = gamma * r;
+    const x = -Math.sin(g) * Math.cos(a) - Math.cos(g) * Math.sin(b) * Math.sin(a);
+    const y = -Math.sin(g) * Math.sin(a) + Math.cos(g) * Math.sin(b) * Math.cos(a);
+    const z = -Math.cos(g) * Math.cos(b);
+    return { bearing: Math.atan2(x, y), elevation: Math.asin(Math.max(-1, Math.min(1, z))), level: Math.hypot(x, y) };
+  }
 
   function onTilt(e) {
     if (e.beta == null || e.gamma == null) return;        // a desktop sends one empty event
@@ -320,21 +360,21 @@
 
     if (!phone.on) {
       phone.on = true;
-      say('Tilt to turn it.');
+      rest();                                             // the phone steers now, not the pointer
+      say('Turn to look around.');
       if (pill) gsap.to(pill, { autoAlpha: 0, duration: 0.8 });
     }
 
-    const home = phone.rest || (phone.rest = { b: e.beta, g: e.gamma, a: e.alpha || 0, t: now });
+    // ---- tilt: how the phone leans away from where it has rested ----
+    const home = phone.rest || (phone.rest = { b: e.beta, g: e.gamma, t: now });
     const dt = Math.min(0.25, (now - home.t) / 1000);
     home.t = now;
 
     const db = e.beta - home.b;
     const dg = e.gamma - home.g;
-    const da = wrap((e.alpha || 0) - home.a);
     const follow = 1 - Math.exp(-dt / 24);
     home.b += db * follow;
     home.g += dg * follow;
-    home.a += da * follow;
 
     // the phone's axes belong to its body, the screen's to the way it is held
     const held = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
@@ -344,17 +384,39 @@
     else if (Math.abs(held) === 180) { sx = -dg; sy = -db; }
     else if (held === 270 || held === -90) { sx = -db; sy = dg; }
 
-    const x = gsap.utils.clamp(-1, 1, sx / TILT_DEG + 0.5 * (da / PAN_DEG));
+    const x = gsap.utils.clamp(-1, 1, sx / TILT_DEG);
     const y = gsap.utils.clamp(-1, 1, sy / TILT_DEG);
-    const speed = Math.hypot(x - phone.x, y - phone.y) / Math.max(0.016, (now - phone.t) / 1000);
+
+    // ---- look: where the phone is pointing, which never settles back ----
+    const dir = lookDir(e.alpha || 0, e.beta, e.gamma);
+    if (!phone.base) {
+      phone.base = { yaw: phone.yaw, pitch: dir.elevation, x: phone.panX, y: phone.panY };
+      phone.prev = dir.bearing;
+    }
+    if (e.alpha != null && dir.level > 0.3) {
+      phone.yaw += wrapRad(dir.bearing - phone.prev);     // keep counting through a full turn
+      phone.prev = dir.bearing;
+    }
+    const K = (180 / Math.PI) / CFG.lookFov;              // screen widths per radian of turning
+    const lookX = phone.base.x + (phone.yaw - phone.base.yaw) * K;
+    const lookY = phone.base.y + (dir.elevation - phone.base.pitch) * K;
+    panX(lookX);
+    panY(lookY);
+
+    // how lively: the colour's tilt, or how fast the view is sweeping
+    const dts = Math.max(0.016, (now - phone.t) / 1000);
+    const tiltSpeed = Math.hypot(x - phone.x, y - phone.y) / dts;
+    const lookSpeed = Math.hypot(lookX - phone.panX, lookY - phone.panY) / dts;
     phone.t = now;
     phone.x = x;
     phone.y = y;
-    drive(x, y, Math.min(1, speed * 0.5));
+    phone.panX = lookX;
+    phone.panY = lookY;
+    drivePhone(x, y, Math.min(1, Math.max(tiltSpeed * 0.5, lookSpeed * 0.6)));
   }
 
   if (window.DeviceOrientationEvent) addEventListener('deviceorientation', onTilt, { passive: true });
-  document.addEventListener('visibilitychange', () => { phone.rest = null; });   // pick up the phone again: new rest
+  document.addEventListener('visibilitychange', () => { phone.rest = null; phone.base = null; });   // pick up the phone again: new rest, same place
 
   // iPhones keep motion behind a question, which can only be asked after a tap
   if (pill && coarse && window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') {
@@ -428,9 +490,14 @@
     const { w, h } = target;
     const m = CFG.motion;
 
+    const tg = CFG.phoneTilt;
+    const sg = CFG.phoneShift;
+    const tx = S.turn.x + S.turnP.x * tg;
+    const ty = S.turn.y + S.turnP.y * tg;
+
     for (let i = 0; i < 4; i++) {
-      shifts[i * 2] = (S.depth[i].x + idle.x * CFG.idle) * CFG.parallax[i] * m;
-      shifts[i * 2 + 1] = (S.depth[i].y + idle.y * CFG.idle) * CFG.parallax[i] * m;
+      shifts[i * 2] = (S.depth[i].x + S.depthP[i].x * sg + idle.x * CFG.idle) * CFG.parallax[i] * m;
+      shifts[i * 2 + 1] = (S.depth[i].y + S.depthP[i].y * sg + idle.y * CFG.idle) * CFG.parallax[i] * m;
     }
 
     // a narrow screen sees fewer shafts across it, so pack more into the angle
@@ -443,9 +510,10 @@
     gl.useProgram(scene.prog);
     gl.uniform2f(u.uRes, w, h);
     gl.uniform1f(u.uTime, S.time);
-    gl.uniform2f(u.uTilt, (S.turn.x + idle.x * CFG.idle) * CFG.tilt * m, (S.turn.y + idle.y * CFG.idle) * CFG.tilt * m);
+    gl.uniform2f(u.uTilt, (tx + idle.x * CFG.idle) * CFG.tilt * m, (ty + idle.y * CFG.idle) * CFG.tilt * m);
     gl.uniform2fv(u.uShift, shifts);
-    gl.uniform2f(u.uLight, (idle.y * 0.05 + S.turn.x * 0.06) * m, (idle.x * 0.04 + S.turn.y * 0.05) * m);
+    gl.uniform2f(u.uLight, (idle.y * 0.05 + tx * 0.06) * m, (idle.x * 0.04 + ty * 0.05) * m);
+    gl.uniform2f(u.uPan, S.pan.x, S.pan.y);
     gl.uniform1f(u.uHue, idle.hue * 6 * m);
     gl.uniform1f(u.uEnergy, S.energy * m);
     gl.uniform1f(u.uReveal, S.reveal);
@@ -492,6 +560,7 @@
     set: (seed, palette) => setStone(Stones.make(seed, Stones.find(palette))),
     frame: () => { if (!lost) draw(); },   // draw one frame now, without waiting for the next tick
     phone,
+    idle,
   };
 
   // ------------------------------------------------------------------ no WebGL2: a quiet gradient stand-in

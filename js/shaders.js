@@ -25,6 +25,7 @@ uniform float uSeed;
 uniform vec2  uTilt;        // the pointer turns the stone (radians)
 uniform vec2  uShift[4];    // parallax travel per depth: far, mid, near, front
 uniform vec2  uLight;       // where the soft light sits
+uniform vec2  uPan;         // where the phone is looking, in screen heights: the stone is bigger than the screen
 uniform float uHue;         // slow global drift of every wavelength (nm)
 uniform float uEnergy;      // how lively the pointer has been, 0..1
 uniform float uReveal;      // exposure, 0..1
@@ -287,7 +288,8 @@ void main() {
 
   // Looking into a dome: toward the rim the surface is stretched, so the pattern swells
   // and softens, the way the inside of a sphere does through a wide lens.
-  vec2 ps = p / (1.0 + uStyleA.y * r2);
+  vec2 ps = p / (1.0 + uStyleA.y * r2) + uPan;
+  vec2 pw = p + uPan;
 
   // lens fall-off toward the rim, plus the focus pull on entry
   float soft   = 0.004 + 0.03 * r2 + 0.45 * uFocus;
@@ -297,9 +299,9 @@ void main() {
   vec2  src  = vec2(uRay.x + uTilt.x * 0.6, uRay.y);
   vec2  rd   = p - src;
   float rl   = length(rd);
-  float ang  = atan(rd.x, -rd.y) + 0.04 * uSway.x;
+  float ang  = atan(rd.x, -rd.y) + 0.04 * uSway.x + uPan.x / max(rl, 1.0);
   float fall = smoothstep(3.6, 0.9, rl);
-  float dust = 0.62 + 0.38 * vnoise(vec2(ang * 34.0 + 3.0, rl * 3.5 - t * 0.05));
+  float dust = 0.62 + 0.38 * vnoise(vec2(ang * 34.0 + 3.0, (rl - uPan.y) * 3.5 - t * 0.05));
   // red and blue sample the beam a hair apart: the edges split like light through a prism
   vec3  rays = vec3(beamAt(ang + 0.008), 0.0, beamAt(ang - 0.008));
   rays.g = 0.5 * (rays.r + rays.b);
@@ -316,7 +318,7 @@ void main() {
   vec3 H  = normalize(L + V);
 
   // a broad band of flash that rolls across the stone
-  float fp   = dot(p, vec2(0.82, 0.57)) - uFlash;
+  float fp   = dot(pw, vec2(0.82, 0.57)) - uFlash;
   float band = exp(-fp * fp * 5.0);
 
   // ---- far: a flowing colour bed, domain-warped noise ------------------------------
@@ -328,8 +330,8 @@ void main() {
   vec3  cA = spec(lamA) * smoothstep(0.28, 0.80, f);
 
   // where the stone is richest, and where it rests
-  float dens = mix(0.03, 1.0, smoothstep(0.40 + uPair.w, 0.68 + uPair.w, fbm2(p * 0.9 + uSeed * 1.3 + vec2(0.0, t * 0.0015))));
-  float hz   = fbm2(p * 0.6 + uSeed * 0.9 + vec2(t * 0.001, 4.0));
+  float dens = mix(0.03, 1.0, smoothstep(0.40 + uPair.w, 0.68 + uPair.w, fbm2(pw * 0.9 + uSeed * 1.3 + vec2(0.0, t * 0.0015))));
+  float hz   = fbm2(pw * 0.6 + uSeed * 0.9 + vec2(t * 0.001, 4.0));
   float haze = mix(0.15, 1.0, smoothstep(0.30, 0.70, hz));
 
   // the walls between domains wander a little, all depths together

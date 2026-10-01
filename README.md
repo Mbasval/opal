@@ -20,7 +20,9 @@ in `index.html` at it.
 | | |
 |---|---|
 | Move the pointer | The stone turns; four depths follow at different speeds and the shafts lean |
-| Tilt or turn your phone | The same, from the phone's motion sensors. Tilting turns the stone, turning yourself pans it, and if you hold still it settles. iPhones ask once, through a small "Enable motion" button; Android just works. Until motion is on, dragging a finger steers it |
+| Turn with your phone | Like scanning a room: the stone is bigger than the screen, and the phone is a window onto it. Turn and the stone turns with you, almost one to one (56° of turning carries it one screen across), so you see more of it. Looking up, down or twisting the phone works too |
+| Tilt your phone | The colours play, much livelier than a pointer does. Hold still and the colour settles, while the place you are looking stays put |
+| Phone permission | Android just works. iPhones ask once, through a small "Enable motion" button. Until motion is on, dragging a finger steers it |
 | Leave it alone | Colour drifts and the shafts of light slide and breathe, very slowly |
 | `N`, or double tap / double click | Another stone: fade to dark, draw a new one, fade back in |
 | `?seed=123456` | A specific stone (the console prints the address of every stone drawn) |
@@ -37,7 +39,9 @@ real frames while the screen is still dark and starts at a resolution your GPU c
 steps down if it ever can't keep 60 fps. `prefers-reduced-motion` eases all motion to 30%.
 
 In the console, `opal.config` is live. Try `opal.config.rays = 0`, `opal.config.brilliance = 1.6`,
-`opal.config.iridescence = 0` or `opal.config.tilt = 0.2` to feel what each knob does.
+`opal.config.iridescence = 0` or `opal.config.tilt = 0.2` to feel what each knob does. For the phone,
+`opal.config.lookFov` is how many degrees of turning carry the stone one screen across (smaller turns
+it faster), and `phoneTilt` and `phoneShift` set how lively the tilt is.
 `opal.set(123456, 'Welo')` shows a stone straight away.
 
 ## The stones
@@ -150,9 +154,13 @@ next visit and unchanged files come back as a quick 304. No hard reload needed.
 
 - **Responsive design**: CSS grid footer that changes shape, `clamp()` type, `env(safe-area-inset-*)`,
   `dvh`-safe full-bleed canvas, pointer and touch parity, double tap
-- **Device Orientation API** (the phone's gyroscope and magnetometer): pitch and roll tilt the stone,
-  yaw pans it, axes remapped for the screen's rotation, a slow "rest" follower so holding still
-  lets it settle, and the iOS permission prompt behind a button. Sensors need HTTPS (or localhost)
+- **Device Orientation API** (the phone's gyroscope and magnetometer): a **world-locked "magic window"**,
+  as in AR and 360-degree viewers. The view direction (a compass bearing and an elevation) is worked
+  out from the Z-X'-Y'' Euler angles, the bearing is **unwrapped** so you can spin through full turns,
+  and it pans an **unbounded procedural stone** (noise and Voronoi never repeat, so there is always more
+  to see). Tilt is measured from a slow "rest" follower, so holding still lets the colour settle; axes
+  are remapped for the screen's rotation; the iOS permission prompt sits behind a button. Sensors need
+  HTTPS (or localhost)
 - **Progressive enhancement**: `<noscript>` and a CSS gradient stand-in; `prefers-reduced-motion`
 - **Cache control** for static hosting (`Cache-Control: max-age=0, must-revalidate`)
 
